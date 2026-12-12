@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="neu" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨悦 · MoRead</title>
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/views.css">
+</head>
+<body>
+<div class="boot" id="boot">
+  <div class="boot-mark">
+    <img src="./assets/logo.png" alt="">
+  </div>
+  <div class="boot-name">墨悦</div>
+  <div class="boot-sub">MOREAD · 0.1.18</div>
+  <div class="boot-track"><i></i></div>
+</div>
+
+<div class="app" id="app" hidden>
+  <header class="titlebar" id="titlebar" data-tauri-drag-region>
+    <div class="tb-brand">
+      <button class="brand-mark" id="brandMark" title="回到书架" aria-label="回到书架">
+        <img src="./assets/logo.png" alt="">
+      </button>
+      <span class="brand-name" id="brandName">墨悦</span>
+      <span class="brand-sub" id="brandSub">MOREAD</span>
+    </div>
+    <div class="tb-drag" id="dragRegion">
+      <span class="tb-crumb" id="tbCrumb"></span>
+    </div>
+    <div class="tb-meta"><span class="tb-dot" id="tbDot"></span><span id="tbMeta">本地书库</span></div>
+    <div class="win-controls">
+      <button class="wbtn wbtn-size" id="winSize" title="窗口尺寸" aria-label="窗口尺寸"><svg viewBox="0 0 12 12"><rect x="1.8" y="2.4" width="6.4" height="6.2" rx="1"/><path d="M6.8 9.6h3.4V6.2M10.2 9.6 7.4 6.8"/></svg></button>
+      <button class="wbtn" id="winMin" title="最小化" aria-label="最小化"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+      <button class="wbtn" id="winMax" title="最大化" aria-label="最大化"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1"/></svg></button>
+      <button class="wbtn wbtn-close" id="winClose" title="关闭" aria-label="关闭"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+    </div>
+  </header>
+
+  <div class="shell" id="shell">
+    <nav class="rail" id="rail"></nav>
+    <main class="main" id="main"></main>
+  </div>
+
+  <nav class="dock" id="dock" aria-label="主导航"></nav>
+
+  <div class="drop-veil" id="dropVeil">
+    <div class="drop-card">
+      <div class="drop-ico"><svg viewBox="0 0 48 48"><path d="M24 32V10m0 0-8 8m8-8 8 8"/><path d="M8 30v8a2 2 0 0 0 2 2h28a2 2 0 0 0 2-2v-8"/></svg></div>
+      <div class="drop-title">松手，放进书架</div>
+      <div class="drop-sub">EPUB · TXT · Markdown · FB2 · HTML</div>
+    </div>
+  </div>
+</div>
+
+<div id="overlayRoot"></div>
+<div id="toastRoot" class="toast-root"></div>
+<div id="spriteRoot"></div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
+
+
