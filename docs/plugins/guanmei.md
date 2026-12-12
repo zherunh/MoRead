@@ -33,7 +33,7 @@
 ### 2.1 横格纸的实现
 
 ```css
-.reader .chapter-body {
+.reader .page-window {
   background-image: repeating-linear-gradient(
     to bottom,
     transparent 0,
@@ -46,24 +46,24 @@
 }
 ```
 
-横线间距 = 行高；`background-position` 微调 0.12em，让字落在格线之间而不是压在线上。
+横线间距 = 行高；`background-position` 微调 0.12em，让字落在格线之间而不是压在线上。纸面必须挂在整页容器 `.page-window` 上：`.chapter-body` 在分栏/翻页时会被切成分片，背景只跟着文字块走，段落之间会露白。
 
 ### 2.2 点阵纸
 
 ```css
-background-image: radial-gradient(circle at 1px 1px, rgba(96, 104, 116, .30) 1px, transparent 1.2px);
-background-size: 12px 12px;
+background-image: radial-gradient(circle at 1px 1px, rgba(96, 104, 116, .22) 1px, transparent 1.2px);
+background-size: 22px 22px;
 ```
 
-点阵密度用 `background-size` 控制；想更疏就改 `16px 16px`。
+点阵密度用 `background-size` 控制；想更密就改 `16px 16px`。
 
 ### 2.3 方格纸
 
 ```css
 background-image:
-  linear-gradient(to right, rgba(104, 112, 126, .16) 1px, transparent 1px),
-  linear-gradient(to bottom, rgba(104, 112, 126, .28) 1px, transparent 1px);
-background-size: 1.4em 1.4em;
+  linear-gradient(to right, rgba(104, 112, 126, .10) 1px, transparent 1px),
+  linear-gradient(to bottom, rgba(104, 112, 126, .17) 1px, transparent 1px);
+background-size: 28px 28px;
 ```
 
 纵线浅、横线深，接近稿纸的视觉层次。
@@ -117,7 +117,7 @@ background-size: 1.4em 1.4em;
 
 - 官美写入的是普通 CSS 预设，和手写自定义 CSS 共用同一个 `<style>` 通道。
 - 同一时间只能启用一套 CSS 预设；启用官美会替换当前预设，但不会删除其他预设。
-- 如果你自己写了 `.chapter-body` 背景，官美的背景可能被覆盖；用更高优先级或停用其中一套。
+- 如果你自己写了 `.page-window` 背景，官美的背景可能被覆盖；用更高优先级或停用其中一套。
 - 插件停用不会自动删除已写入的预设；需要到设置里手动移除，避免“停用了但样式还在”。
 
 ---

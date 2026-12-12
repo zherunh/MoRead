@@ -42,6 +42,7 @@
 | 选择器 | 指什么 |
 | --- | --- |
 | `.reader` | 阅读器根节点，`data-mode`（scroll / paged / memorial）、`data-writing`（horizontal / vertical）、`data-columns` 都挂在这里 |
+| `.page-window` | 整页纸面容器，背景纹理应挂在这里 |
 | `.chapter` | 一节正文的容器 |
 | `.chapter-head` | 章节抬头（章号、卷名、标题） |
 | `.chapter-head h1` | 章节标题 |
@@ -51,6 +52,8 @@
 | `.chapter-body p` | 正文段落 |
 | `.reader-foot` | 底部翻页栏 |
 | `.toc-item.volume` | 目录里的卷条 |
+
+纸面、横格、点阵这类**整页背景请挂 `.page-window`**。不要挂 `.chapter-body`：分栏或翻页时正文容器会被切成分片，背景只跟着文字块走，段落之间会露出白带。
 
 竖排相关规则请**始终加限定**，否则会串到横排：
 
