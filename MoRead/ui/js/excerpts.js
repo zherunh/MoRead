@@ -142,6 +142,7 @@ function renderList() {
 }
 
 function rerender() {
+  if (!pageEl?.querySelector(".excerpts-view")) return;
   applyFilters();
   renderStats();
   renderList();

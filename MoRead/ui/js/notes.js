@@ -88,6 +88,8 @@ export function renderNotes(container) {
   if (!container) return;
   const all = collect();
   const books = [...new Map(all.map((r) => [r.book.id, r.book])).values()];
+  const countByBook = new Map();
+  for (const r of all) countByBook.set(r.book.id, (countByBook.get(r.book.id) || 0) + 1);
   const counts = {
     all: all.length,
     highlight: all.filter((r) => r.kind === "highlight").length,
@@ -135,7 +137,7 @@ export function renderNotes(container) {
             .map(
               (b) =>
                 `<option value="${b.id}" ${bookFilter === b.id ? "selected" : ""}>${esc(b.title)}（${
-                  all.filter((r) => r.book.id === b.id).length
+                  countByBook.get(b.id) || 0
                 }）</option>`
             )
             .join("")}
@@ -172,16 +174,21 @@ export function renderNotes(container) {
     rerender();
   });
   const input = container.querySelector("#ntQuery");
+  let queryTimer = 0;
   input?.addEventListener("input", () => {
     query = input.value;
     limit = 120;
     const pos = input.selectionStart;
-    rerender();
-    const next = document.getElementById("ntQuery");
-    if (next) {
-      next.focus();
-      next.setSelectionRange(pos, pos);
-    }
+    window.clearTimeout(queryTimer);
+    queryTimer = window.setTimeout(() => {
+      if (!container.querySelector(".notes-view")) return;
+      rerender();
+      const next = document.getElementById("ntQuery");
+      if (next) {
+        next.focus();
+        next.setSelectionRange(pos, pos);
+      }
+    }, 120);
   });
   container.querySelector("[data-nt-more]")?.addEventListener("click", () => {
     limit += 120;

@@ -73,6 +73,10 @@ const HL_COLORS = [
 let lastLayoutWidth = 0;
 let clockTimer = null;
 let selection = null;
+let selectionActive = false;
+let selectionRaf = 0;
+let readerTop = 0;
+let pointerRaf = 0;
 let chromeSelectionHandler = null;
 let autoTurnTimer = null;
 let reminderTimer = null;
@@ -414,7 +418,14 @@ function renderShell() {
   // 避免奏折模式划词时顶栏盖住手指/鼠标。
   let chromeTimer = 0;
   let selecting = false;
-  const hasSelection = () => Boolean(window.getSelection()?.toString().trim());
+  selectionActive = false;
+  cancelAnimationFrame(pointerRaf);
+  pointerRaf = 0;
+  const refreshReaderTop = () => {
+    readerTop = reader.getBoundingClientRect().top;
+  };
+  refreshReaderTop();
+  const hasSelection = () => selectionActive;
   const hideChrome = () => {
     clearTimeout(chromeTimer);
     reader.classList.remove("show-chrome");
@@ -436,9 +447,12 @@ function renderShell() {
   reader.addEventListener(
     "pointermove",
     (e) => {
-      if (selecting || e.buttons || hasSelection()) return;
-      const nearTop = e.clientY - reader.getBoundingClientRect().top <= 18;
-      if (nearTop) showChrome();
+      if (selecting || e.buttons || selectionActive || pointerRaf) return;
+      if (e.clientY - readerTop > 24) return;
+      pointerRaf = requestAnimationFrame(() => {
+        pointerRaf = 0;
+        if (!selecting && !selectionActive) showChrome();
+      });
     },
     { passive: true }
   );
@@ -473,7 +487,13 @@ function renderShell() {
       chromeSelectionHandler = null;
       return;
     }
-    if (hasSelection()) hideChrome();
+    // 选区变化可能连续触发；合并到一帧读取一次 Selection，长正文划词时不卡。
+    if (selectionRaf) return;
+    selectionRaf = requestAnimationFrame(() => {
+      selectionRaf = 0;
+      selectionActive = Boolean(window.getSelection()?.toString().trim());
+      if (selectionActive) hideChrome();
+    });
   };
   document.addEventListener("selectionchange", chromeSelectionHandler);
   reader.addEventListener("click", (e) => {
@@ -488,9 +508,8 @@ function renderShell() {
   vp.addEventListener(
     "scroll",
     () => {
-      const c = readerCfg();
-      if (c.pageMode === "paged" && c.writingMode !== "vertical") return;
-      document.getElementById("readerTop")?.classList.toggle("scrolled", vp.scrollTop > 6 || vp.scrollLeft > 6);
+      if (reader.dataset.mode === "paged") return;
+      top?.classList.toggle("scrolled", vp.scrollTop > 6 || vp.scrollLeft > 6);
       paintProgressDebounced();
     },
     { passive: true }
@@ -542,7 +561,10 @@ function renderShell() {
   state.readerRO?.disconnect?.();
   if ("ResizeObserver" in window) {
     state.readerRO = new ResizeObserver(() => {
-      if (state.view === "reader") layoutDebounced();
+      if (state.view === "reader") {
+        refreshReaderTop();
+        layoutDebounced();
+      }
     });
     state.readerRO.observe(document.getElementById("readerViewport"));
   }
@@ -587,6 +609,10 @@ export function leaveReader() {
   }
   document.removeEventListener("mouseup", onSelectionMouseUp);
   window.removeEventListener("resize", layoutDebounced);
+  cancelAnimationFrame(pointerRaf);
+  pointerRaf = 0;
+  cancelAnimationFrame(selectionRaf);
+  selectionRaf = 0;
   state.readerRO?.disconnect?.();
   state.readerRO = null;
   hideSelection();
@@ -1065,6 +1091,7 @@ function layoutMemorial(keepRatio = 0) {
 }
 
 const layoutDebounced = debounce(() => {
+  readerTop = document.getElementById("reader")?.getBoundingClientRect().top || 0;
   const c = readerCfg();
   if (document.getElementById("reader")?.dataset.mode === "memorial") {
     layoutMemorial(computeRatio());
@@ -1083,6 +1110,7 @@ const layoutDebounced = debounce(() => {
 function hideSelection() {
   document.querySelectorAll(".sel-pop").forEach((n) => n.remove());
   selection = null;
+  selectionActive = false;
 }
 
 function textOffsetIn(root, node, offset) {
@@ -1098,6 +1126,17 @@ function textOffsetIn(root, node, offset) {
 
 /** 把跨段选区按块级元素拆成自然段，避免 quote 卡片把两段粘成一段。 */
 function paragraphsFromRange(range, body) {
+  const blockOf = (node) => {
+    const el = node?.nodeType === 1 ? node : node?.parentElement;
+    return el?.closest("p, li, blockquote, h1, h2, h3, h4, h5, h6, pre, dd, dt, div") || null;
+  };
+  const startBlock = blockOf(range.startContainer);
+  const endBlock = blockOf(range.endContainer);
+  // 绝大多数划线只在同一段内：直接取选区文本，避免为一次划词遍历整章文本节点。
+  if (startBlock && startBlock === endBlock) {
+    const text = range.toString().replace(/[ \t\r\n]+/g, " ").trim();
+    return text ? [text] : [];
+  }
   const rows = [];
   let current = null;
   const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
@@ -1123,9 +1162,10 @@ function paragraphsFromRange(range, body) {
 }
 
 function onSelectionMouseUp(e) {
-  if (!state.book) return;
+  if (!state.book || state.view !== "reader") return;
   if (e.target.closest?.(".sel-pop")) return;
   setTimeout(() => {
+    if (state.view !== "reader") return;
     const sel = window.getSelection();
     const body = document.getElementById("chapterBody");
     if (!sel || sel.isCollapsed || !body) return hideSelection();
@@ -1140,6 +1180,7 @@ function onSelectionMouseUp(e) {
     const rect = range.getBoundingClientRect();
     if (!rect || !rect.width) return;
     showSelection(rect, text);
+    selectionActive = true;
     selection = { start, end, text, rect };
     state.lastSelection = text.slice(0, 2000);
     bus.emit("reader:selection", { text: state.lastSelection, chapterIndex: state.chapterIndex || 0 });

@@ -339,7 +339,7 @@ async function boot() {
   const bootEl = document.getElementById("boot");
   const app = document.getElementById("app");
   try {
-    const [data] = await Promise.all([invoke("bootstrap"), delay(520)]);
+    const [data] = await Promise.all([invoke("bootstrap"), delay(140)]);
     state.settings = { ...DEFAULTS, ...(data.settings || {}) };
     state.library = data.library || [];
     state.stats = data.stats || { days: {}, slots: {} };
@@ -352,7 +352,7 @@ async function boot() {
     renderView("library");
     app.hidden = false;
     bootEl.classList.add("done");
-    setTimeout(() => bootEl.remove(), 820);
+    setTimeout(() => bootEl.remove(), 620);
     if (state.settings.fontFamily === "custom" && state.settings.fontPath) {
       ensureCustomFont().catch((e) => {
         state.customFontLoaded = false;

@@ -112,8 +112,9 @@ function bars(days) {
 }
 
 function donut(stats) {
+  const byId = new Map(state.library.map((b) => [b.id, b]));
   const entries = Object.entries(stats.books || {})
-    .map(([id, s]) => ({ id, sec: s.seconds || 0, book: state.library.find((b) => b.id === id) }))
+    .map(([id, s]) => ({ id, sec: s.seconds || 0, book: byId.get(id) }))
     .filter((x) => x.sec > 0 && x.book)
     .sort((a, b) => b.sec - a.sec);
   const total = entries.reduce((a, b) => a + b.sec, 0);
@@ -149,8 +150,9 @@ function donut(stats) {
 }
 
 function topBooks(stats) {
+  const byId = new Map(state.library.map((b) => [b.id, b]));
   const rows = Object.entries(stats.books || {})
-    .map(([id, s]) => ({ id, ...s, book: state.library.find((b) => b.id === id) }))
+    .map(([id, s]) => ({ id, ...s, book: byId.get(id) }))
     .filter((x) => x.book && x.seconds > 0)
     .sort((a, b) => b.seconds - a.seconds)
     .slice(0, 5);

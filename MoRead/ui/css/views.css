@@ -562,15 +562,15 @@
   color: var(--ink);
   text-align: var(--read-align, justify);
   word-break: var(--word-break, normal);
-  filter: brightness(var(--read-brightness, 1));
   transition: transform .42s var(--ease-out), opacity .3s;
 }
+/* 只有用户主动调暗时才建立滤镜图层；默认 100% 不把整章内容单独合成，滚动更轻。 */
+.reader[data-dim="1"] .chapter { filter: brightness(var(--read-brightness, 1)); }
 .reader[data-mode="paged"] .chapter {
   height: 100%;
   column-width: var(--col-w, 680px);
   column-gap: 96px;
   column-fill: auto;
-  will-change: transform;
 }
 .reader[data-columns="2"] .chapter { column-width: var(--col-w, 420px); column-gap: 70px; }
 

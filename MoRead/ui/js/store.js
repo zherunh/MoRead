@@ -350,6 +350,7 @@ export function applyReaderStyle(reader) {
   reader.style.setProperty("--read-align", s.justify ? "justify" : "left");
   reader.style.setProperty("--read-font", fontStack(s));
   reader.style.setProperty("--read-brightness", String((s.brightness ?? 100) / 100));
+  reader.dataset.dim = Number(s.brightness ?? 100) < 100 ? "1" : "0";
   reader.style.setProperty("--blue-light", String(s.blueLight || 0));
   if (s.readBg) reader.style.setProperty("--read-bg", s.readBg);
   else reader.style.removeProperty("--read-bg");
