@@ -171,11 +171,11 @@ export function promptDialog({ title, message = "", value = "", placeholder = ""
   return new Promise((resolve) => {
     const root = document.getElementById("overlayRoot");
     const field = multiline
-      ? `<textarea class="input" id="promptField" rows="4" style="height:auto;padding:10px 12px;resize:vertical" placeholder="${escapeHtml(placeholder)}">${escapeHtml(value)}</textarea>`
+      ? `<textarea class="input" id="promptField" rows="8" style="width:100%;min-height:190px;height:auto;padding:12px 14px;font-size:14px;line-height:1.85;resize:vertical" placeholder="${escapeHtml(placeholder)}">${escapeHtml(value)}</textarea>`
       : `<input class="input" id="promptField" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}">`;
     root.innerHTML = `
       <div class="modal-layer">
-        <div class="modal" role="dialog">
+        <div class="modal ${multiline ? "prompt-wide" : ""}" role="dialog">
           <h3>${escapeHtml(title)}</h3>
           ${message ? `<p>${escapeHtml(message)}</p>` : ""}
           <div style="margin-top:14px">${field}</div>

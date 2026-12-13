@@ -370,6 +370,8 @@ h1 { font-family: var(--font-display); font-weight: 400; }
 }
 .switch.on { background: var(--accent-soft); }
 .switch.on::after { transform: translateX(22px); background: var(--accent); }
+.switch:disabled { opacity: .45; cursor: not-allowed; }
+.row.row-muted { opacity: .52; }
 
 .chip,
 .size-chip {
@@ -623,6 +625,10 @@ textarea.input { height: auto; padding: 12px 14px; line-height: 1.8; resize: ver
   transition: grid-template-columns var(--dur) var(--ease);
 }
 .app.rail-min .shell { grid-template-columns: var(--rail-w-min) 1fr; }
+/* 进入阅读器后完全让出侧栏，不是缩小，也不占位 */
+.app.reading .shell,
+.app.reading.rail-min .shell { grid-template-columns: minmax(0, 1fr); }
+.app.reading .rail { display: none; }
 
 .main {
   position: relative;
@@ -926,14 +932,18 @@ textarea.input { height: auto; padding: 12px 14px; line-height: 1.8; resize: ver
 .quote-layer { background: transparent; }
 .modal {
   width: min(520px, 92vw);
+  max-height: calc(100vh - 60px);
+  overflow-y: auto;
   padding: 26px 28px 22px;
   border-radius: var(--r-card);
   background: var(--surface);
   box-shadow: var(--sh-float);
   animation: popIn .3s var(--ease-out);
 }
+.modal.prompt-wide { width: min(680px, 94vw); }
 @keyframes popIn { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
 .modal h3 { font-family: var(--font-display); font-size: 19px; font-weight: 400; margin-bottom: 8px; }
+
 .modal p { margin: 0; font-size: 12px; line-height: 1.85; color: var(--ink-2); white-space: pre-wrap; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 22px; }
 .modal-close { position: absolute; right: 16px; top: 14px; }

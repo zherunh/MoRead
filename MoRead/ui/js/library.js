@@ -1,5 +1,6 @@
 import { invoke } from "./api.js";
 import { go } from "./bus.js";
+import { bindDocs, docsButton } from "./docs.js";
 import { icon } from "./icons.js";
 import { openReader } from "./reader.js";
 import {
@@ -629,6 +630,7 @@ export function renderLibrary(container) {
           <input id="libSearch" placeholder="${isBtnd ? "搜索书名或文件夹" : "搜索书名、作者"}" value="${escapeHtml(state.query)}" spellcheck="false">
           <span class="kbd">Ctrl K</span>
         </label>
+        ${docsButton("访问文档", "btn ghost lib-docs")}
         ${
           isBtnd
             ? `<button class="btn" id="btndScanBtn">${icon("refresh")}<span class="btn-label">重新扫描</span></button>
@@ -643,6 +645,7 @@ export function renderLibrary(container) {
   </section>`;
 
   paintList();
+  bindDocs(container);
   bindLibraryEvents(isBtnd);
 }
 

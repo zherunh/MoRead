@@ -1,6 +1,6 @@
-# 方格纸 · `guanmei:grid`
+# 方格纸 · 可粘贴 CSS
 
-> 来自「官美」插件 · 源文件 `MoRead/src/builtin_plugins/guanmei/css/grid.css`
+> 0.17Beta 起不再内置插件。本页是一份独立样式，可粘贴到「设置 → 阅读 → CSS 库」使用。
 
 稿纸格：纵线浅、横线深，28px 一格，适合摘抄、对照阅读和学习笔记。
 

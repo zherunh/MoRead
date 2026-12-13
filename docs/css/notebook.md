@@ -1,6 +1,6 @@
-# 横格纸 · `guanmei:notebook`
+# 横格纸 · 可粘贴 CSS
 
-> 来自「官美」插件 · 源文件 `MoRead/src/builtin_plugins/guanmei/css/notebook.css`
+> 0.17Beta 起不再内置插件。本页是一份独立样式，可粘贴到「设置 → 阅读 → CSS 库」使用，也可以作为自定义纸面的参考。
 
 一张暖白的横格纸：横线间距严格跟随行距，正文落在两条线之间，左侧有一道很浅的装订阴影。
 

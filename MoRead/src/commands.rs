@@ -2,6 +2,7 @@ use crate::formats;
 use crate::model::*;
 use crate::store;
 use crate::{apply_boss_key, persist_window, AppState};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::ipc::Response;
@@ -184,6 +185,14 @@ fn import_sync(app: &AppHandle, paths: Vec<String>) -> Result<ImportReport, Stri
 }
 
 #[tauri::command]
+pub fn startup_files() -> Vec<String> {
+    std::env::args()
+        .skip(1)
+        .filter(|p| !p.starts_with('-') && Path::new(p).is_file())
+        .collect()
+}
+
+#[tauri::command]
 pub fn remove_book(app: AppHandle, id: String, delete_files: bool) -> Result<(), String> {
     let st = app.state::<AppState>();
     let mut lib = st.library.lock().unwrap();
@@ -203,7 +212,7 @@ pub fn remove_book(app: AppHandle, id: String, delete_files: bool) -> Result<(),
 #[tauri::command]
 pub fn open_book(app: AppHandle, id: String) -> Result<Book, String> {
     let st = app.state::<AppState>();
-    let book = {
+    let mut book = {
         let mut lib = st.library.lock().unwrap();
         let b = find_book(&mut lib, &id)?;
         b.last_read_at = now_ms();
@@ -212,6 +221,33 @@ pub fn open_book(app: AppHandle, id: String) -> Result<Book, String> {
         let _ = store::save_library(&st.dir(), &lib);
         clone
     };
+    // 目录在打开时按需从 content.json 读取，不写回 library.json。
+    if let Ok(content) = formats::load_content(&st.dir(), &id) {
+        book.toc = content
+            .chapters
+            .iter()
+            .enumerate()
+            .map(|(i, ch)| {
+                let kind = if ch.kind.is_empty() {
+                    formats::kind_of(&ch.title).to_string()
+                } else {
+                    ch.kind.clone()
+                };
+                let label = if ch.label.is_empty() {
+                    formats::label_of(&ch.title, if ch.no > 0 { ch.no } else { i + 1 }, &kind)
+                } else {
+                    ch.label.clone()
+                };
+                ChapterMeta {
+                    title: ch.title.clone(),
+                    kind,
+                    no: if ch.no > 0 { ch.no } else { i + 1 },
+                    volume: ch.volume.clone(),
+                    label,
+                }
+            })
+            .collect();
+    }
     {
         let mut s = st.settings.lock().unwrap();
         s.last_book = id;
@@ -507,20 +543,45 @@ pub fn search_book(app: AppHandle, id: String, query: String) -> Result<Vec<Sear
 }
 
 #[tauri::command]
-pub fn add_reading_time(app: AppHandle, date: String, seconds: u64, slot: Option<u32>) -> Result<Stats, String> {
+pub fn add_reading_time(
+    app: AppHandle,
+    date: String,
+    seconds: u64,
+    slot: Option<u32>,
+    book_id: Option<String>,
+    words: Option<u64>,
+    session: Option<bool>,
+) -> Result<Stats, String> {
     let st = app.state::<AppState>();
     let mut stats = store::load_stats(&st.dir());
     let seconds = seconds.min(3600);
+    let words = words.unwrap_or(0).min(2_000_000);
+    let counted = session.unwrap_or(false);
     let e = stats.days.entry(date.clone()).or_insert(0);
     *e = e.saturating_add(seconds);
     // 每个小时落进 12 格热力图里的一格（每格 2 小时）
     if let Some(slot) = slot {
         let idx = (slot as usize / 2).min(11);
-        let cells = stats.slots.entry(date).or_insert_with(|| vec![0; 12]);
+        let cells = stats.slots.entry(date.clone()).or_insert_with(|| vec![0; 12]);
         if cells.len() != 12 {
             cells.resize(12, 0);
         }
         cells[idx] = cells[idx].saturating_add(seconds);
+    }
+    if counted {
+        *stats.sessions.entry(date.clone()).or_insert(0) += 1;
+    }
+    if words > 0 {
+        *stats.words.entry(date.clone()).or_insert(0) += words;
+    }
+    if let Some(book_id) = book_id.filter(|s| !s.is_empty()) {
+        let entry = stats.books.entry(book_id).or_default();
+        entry.seconds = entry.seconds.saturating_add(seconds);
+        entry.words = entry.words.saturating_add(words);
+        if counted {
+            entry.sessions += 1;
+        }
+        entry.last_at = now_ms();
     }
     store::save_stats(&st.dir(), &stats)?;
     Ok(stats)
@@ -778,6 +839,11 @@ pub fn import_settings(app: AppHandle) -> Result<Option<Settings>, String> {
 }
 
 #[tauri::command]
+pub fn preview_txt(path: String) -> Result<Vec<crate::model::ChapterMeta>, String> {
+    crate::formats::preview_txt(std::path::Path::new(&path))
+}
+
+#[tauri::command]
 pub fn choose_file(title: Option<String>) -> Option<String> {
     rfd::FileDialog::new()
         .set_title(title.as_deref().unwrap_or("选择文件"))
@@ -860,9 +926,15 @@ pub fn win_max(app: AppHandle) -> bool {
 #[tauri::command]
 pub fn win_close(app: AppHandle) {
     persist_window(&app);
-    let close_to_tray = app.state::<AppState>().settings.lock().unwrap().close_to_tray;
+    let (tray_enabled, close_to_tray) = {
+        let st = app.state::<AppState>();
+        let s = st.settings.lock().unwrap();
+        (s.tray_enabled, s.close_to_tray)
+    };
     if let Some(w) = app.get_webview_window("main") {
-        if close_to_tray {
+        // 只有“托盘可见 + 用户明确选择后台运行”时才隐藏；
+        // 否则叉号必须真正退出，避免关上托盘后窗口消失却还在后台。
+        if tray_enabled && close_to_tray {
             let _ = w.hide();
         } else {
             app.exit(0);
@@ -1470,4 +1542,286 @@ pub fn reader_lock_verify(app: AppHandle, code: String) -> bool {
         st.unlocked.store(true, std::sync::atomic::Ordering::Relaxed);
     }
     ok
+}
+
+/* ---------------------------- 官方 AI / 网络能力 ---------------------------- */
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HttpRequest {
+    pub url: String,
+    pub method: Option<String>,
+    pub headers: Option<HashMap<String, String>>,
+    pub body: Option<String>,
+    pub timeout_ms: Option<u64>,
+}
+
+fn private_host(host: &str) -> bool {
+    let h = host.trim_matches(['[', ']']).to_ascii_lowercase();
+    h == "localhost"
+        || h == "127.0.0.1"
+        || h == "::1"
+        || h.starts_with("10.")
+        || h.starts_with("192.168.")
+        || h.starts_with("172.16.")
+        || h.starts_with("172.17.")
+        || h.starts_with("172.18.")
+        || h.starts_with("172.19.")
+        || h.starts_with("172.2")
+        || h.starts_with("172.30.")
+        || h.starts_with("172.31.")
+        || h.ends_with(".local")
+}
+
+/// 官方 AI 问答使用的 HTTP 代理。只接受用户配置的 OpenAI 兼容接口，
+/// 限制请求体、响应体、超时与重定向，避免把 WebView 变成任意网络通道。
+#[tauri::command]
+pub async fn http_request(req: HttpRequest) -> Result<serde_json::Value, String> {
+    let url = reqwest::Url::parse(req.url.trim()).map_err(|_| "接口地址不是合法 URL".to_string())?;
+    let scheme = url.scheme();
+    if scheme != "https" && scheme != "http" {
+        return Err("只允许 http / https 接口".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("接口地址里不要直接写账号或密钥".into());
+    }
+    let host = url.host_str().unwrap_or("").to_ascii_lowercase();
+    if host.is_empty() {
+        return Err("接口地址缺少主机名".into());
+    }
+    if scheme == "http" && !private_host(&host) {
+        return Err("公网接口请使用 https；本机 Ollama 等 localhost 服务可用 http".into());
+    }
+
+    let method = req
+        .method
+        .unwrap_or_else(|| "POST".into())
+        .to_ascii_uppercase();
+    if !["GET", "POST", "PUT", "PATCH", "DELETE"].contains(&method.as_str()) {
+        return Err("不支持的请求方法".into());
+    }
+    let body = req.body.unwrap_or_default();
+    if body.len() > 1024 * 1024 {
+        return Err("请求体超过 1 MB".into());
+    }
+    let timeout = req.timeout_ms.unwrap_or(90000).clamp(4000, 150000);
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(timeout))
+        .redirect(reqwest::redirect::Policy::limited(3))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut builder = client.request(
+        reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?,
+        url,
+    );
+    if let Some(headers) = req.headers {
+        if headers.len() > 24 {
+            return Err("请求头过多".into());
+        }
+        for (k, v) in headers {
+            let lk = k.to_ascii_lowercase();
+            if matches!(
+                lk.as_str(),
+                "host" | "content-length" | "connection" | "transfer-encoding"
+            ) {
+                continue;
+            }
+            builder = builder.header(&k, v);
+        }
+    }
+    if !body.is_empty() {
+        builder = builder.body(body);
+    }
+    let resp = builder.send().await.map_err(|e| {
+        if e.is_timeout() {
+            "请求超时，请检查网络或服务商状态".to_string()
+        } else if e.is_connect() {
+            "无法连接服务器，请检查网络、接口地址与本机服务".to_string()
+        } else {
+            format!("请求失败：{e}")
+        }
+    })?;
+    let status = resp.status().as_u16();
+    let content_type = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_string();
+    let bytes = resp.bytes().await.map_err(|e| format!("读取响应失败：{e}"))?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("响应超过 8 MB".into());
+    }
+    Ok(serde_json::json!({
+        "status": status,
+        "body": String::from_utf8_lossy(&bytes).to_string(),
+        "contentType": content_type,
+        "bytes": bytes.len(),
+    }))
+}
+
+fn ai_config_path(app: &AppHandle) -> PathBuf {
+    app.state::<AppState>().dir().join("ai-config.json")
+}
+
+#[tauri::command]
+pub fn ai_config_get(app: AppHandle) -> Result<serde_json::Value, String> {
+    let path = ai_config_path(&app);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(serde_json::json!({})),
+        Err(e) => return Err(format!("读取 AI 配置失败：{e}")),
+    };
+    if text.len() > 64 * 1024 {
+        return Ok(serde_json::json!({}));
+    }
+    Ok(serde_json::from_str(&text).unwrap_or_else(|_| serde_json::json!({})))
+}
+
+#[tauri::command]
+pub fn ai_config_set(app: AppHandle, config: serde_json::Value) -> Result<(), String> {
+    if !config.is_object() {
+        return Err("AI 配置格式不正确".into());
+    }
+    let text = serde_json::to_string(&config).map_err(|e| e.to_string())?;
+    if text.len() > 64 * 1024 {
+        return Err("AI 配置过大".into());
+    }
+    let dir = app.state::<AppState>().dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建配置目录失败：{e}"))?;
+    let path = dir.join("ai-config.json");
+    std::fs::write(&path, text.as_bytes()).map_err(|e| format!("保存 AI 配置失败：{e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_external(url: String) -> Result<(), String> {
+    let u = url.trim();
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return Err("只允许打开 http / https 链接".into());
+    }
+    if u.contains(char::is_whitespace) || u.contains('"') || u.contains('\'') {
+        return Err("链接包含非法字符".into());
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("rundll32.exe")
+            .arg("url.dll,FileProtocolHandler")
+            .arg(u)
+            .spawn()
+            .map_err(|e| format!("打开浏览器失败：{e}"))?;
+    }
+    #[cfg(not(windows))]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(u)
+            .spawn()
+            .map_err(|e| format!("打开浏览器失败：{e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn tray_set_enabled(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let (dir, settings) = {
+        let st = app.state::<AppState>();
+        let mut s = st.settings.lock().unwrap();
+        s.tray_enabled = enabled;
+        (st.dir(), s.clone())
+    };
+    store::save_settings(&dir, &settings)?;
+    if let Some(tray) = app.tray_by_id("moread-tray") {
+        tray.set_visible(enabled)
+            .map_err(|e| format!("切换系统托盘失败：{e}"))?;
+    }
+    Ok(())
+}
+
+/// 将引用卡 PNG 写入 Windows 图片剪贴板。WebView 的 ClipboardItem
+/// 在部分机器上会被策略拒绝，这条官方通道保证复制图片仍可用。
+#[tauri::command]
+pub fn copy_png_to_clipboard(png: Vec<u8>) -> Result<(), String> {
+    if png.len() > 20 * 1024 * 1024 {
+        return Err("图片过大".into());
+    }
+    #[cfg(windows)]
+    {
+        use image::GenericImageView;
+        use windows_sys::Win32::System::DataExchange::{
+            CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+        };
+        use windows_sys::Win32::Foundation::GlobalFree;
+        use windows_sys::Win32::System::Memory::{
+            GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE,
+        };
+        use windows_sys::Win32::System::Ole::CF_DIB;
+
+        let img = image::load_from_memory_with_format(&png, image::ImageFormat::Png)
+            .map_err(|e| format!("解码 PNG 失败：{e}"))?;
+        let (w, h) = img.dimensions();
+        if w == 0 || h == 0 || w as u64 * h as u64 > 60_000_000 {
+            return Err("图片尺寸异常".into());
+        }
+        let rgba = img.to_rgba8();
+        let row = ((w * 3 + 3) / 4) * 4;
+        let pixels = row as usize * h as usize;
+        let total = 40 + pixels;
+        let mut dib = vec![0u8; total];
+        dib[0..4].copy_from_slice(&40u32.to_le_bytes());
+        dib[4..8].copy_from_slice(&(w as i32).to_le_bytes());
+        dib[8..12].copy_from_slice(&(h as i32).to_le_bytes());
+        dib[12..14].copy_from_slice(&1u16.to_le_bytes());
+        dib[14..16].copy_from_slice(&24u16.to_le_bytes());
+        dib[20..24].copy_from_slice(&(pixels as u32).to_le_bytes());
+        for y in 0..h {
+            let src_y = h - 1 - y;
+            let dst = 40 + y as usize * row as usize;
+            for x in 0..w {
+                let p = rgba.get_pixel(x, src_y);
+                let o = dst + x as usize * 3;
+                dib[o] = p[2];
+                dib[o + 1] = p[1];
+                dib[o + 2] = p[0];
+            }
+        }
+        unsafe {
+            let mut opened = false;
+            for _ in 0..4 {
+                if OpenClipboard(std::ptr::null_mut()) != 0 {
+                    opened = true;
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(35));
+            }
+            if !opened {
+                return Err("剪贴板正被其他程序占用，请稍后再试".into());
+            }
+            let _ = EmptyClipboard();
+            let handle = GlobalAlloc(GMEM_MOVEABLE, total);
+            if handle.is_null() {
+                let _ = CloseClipboard();
+                return Err("无法分配剪贴板内存".into());
+            }
+            let ptr = GlobalLock(handle);
+            if ptr.is_null() {
+                let _ = GlobalFree(handle);
+                let _ = CloseClipboard();
+                return Err("无法写入剪贴板内存".into());
+            }
+            std::ptr::copy_nonoverlapping(dib.as_ptr(), ptr as *mut u8, total);
+            let _ = GlobalUnlock(handle);
+            if SetClipboardData(CF_DIB as u32, handle as _).is_null() {
+                let _ = GlobalFree(handle);
+                let _ = CloseClipboard();
+                return Err("系统拒绝写入图片剪贴板".into());
+            }
+            let _ = CloseClipboard();
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = png;
+        Err("当前平台暂不支持图片剪贴板".into())
+    }
 }

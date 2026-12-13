@@ -1,145 +1,74 @@
-# 引用分享卡 · `guanmei:quote-*`
+# 引用分享卡 · 五套内置 CSS
 
-> 来自「官美」插件 · 源文件 `MoRead/src/builtin_plugins/guanmei/css/quote-cards.css`
->
-> 预设 id：`guanmei:quote-paper` / `guanmei:quote-night` / `guanmei:quote-eye`
+> 0.17Beta 起引用卡片是阅读器内置功能。选中正文 → 气泡里的引号按钮即可打开预览，五套样式无需安装插件。
 
-选中正文 → 引用卡片，会弹出一张可切换主题的卡片。官美为它准备了三套纸色：宣纸、墨夜、苔痕。
-
-三套共用同一份 CSS，启用任意一套即可在弹窗里切换三种主题。
-
----
-
-## 1. 卡片结构
+## 1. 共同结构
 
 ```html
-<div class="quote-card qt-paper" id="quoteCard">
+<div class="quote-card qs-retro">
   <div class="qc-mark">“</div>
-  <div class="qc-text">
-    <p>摘录第一段</p>
-    <p>摘录第二段</p>
-  </div>
-  <div class="qc-meta"><span>书名</span><em>作者</em></div>
+  <div class="qc-text"><p>正文段落</p></div>
+  <div class="qc-meta"><span>书名</span><em>作者</em><small>章节</small></div>
   <div class="qc-rule"></div>
-  <div class="qc-brand">墨悦 · MOREAD</div>
 </div>
 ```
 
-| 类名 | 作用 |
-| --- | --- |
-| `.quote-card` | 卡片主体，宽度由弹窗与导出逻辑控制 |
-| `.qt-paper` / `.qt-night` / `.qt-eye` | 三套主题 |
-| `.qc-mark` | 左上角大引号 |
-| `.qc-text` | 摘录正文，按自然段拆 `<p>` |
-| `.qc-meta` | 书名与作者 |
-| `.qc-rule` | 分隔线 |
-| `.qc-brand` | 页脚品牌 |
+卡片固定包含**书名、作者、正文**。作者为空时显示「佚名」。0.17Beta 已移除所有品牌水印，`.qc-brand` 不再存在。
 
----
+## 2. 五套样式
 
-## 2. 三套主题
+| 类名 | 名称 | 气质 | 适合 |
+| --- | --- | --- | --- |
+| `.qs-neu` | 新拟态 | 冷灰蓝、双向柔和阴影、大圆角 | 界面截图、产品笔记 |
+| `.qs-minimal` | 极简 | 白底细边框、等宽小字 meta、留白多 | 长文摘录、文档 |
+| `.qs-retro` | 复古 | 米黄渐变、双线边框、虚线分隔 | 旧书、诗话、手账 |
+| `.qs-modern` | 现代 | 深蓝到青灰渐变、白字、大圆角 | 社交平台、封面图 |
+| `.qs-ink` | 墨韵 | 宣纸底、左侧朱砂竖线、楷体引号 | 古文、书法、传统文化 |
 
-### 2.1 宣纸 · `qt-paper`
+核心变量（实际定义在 `ui/css/views.css`）：
 
 ```css
-.quote-card.qt-paper {
-  background: radial-gradient(120% 90% at 15% 0%, #FBF2DE 0%, #F3E6CC 58%, #EAD8B8 100%);
-  color: #3A2B1C;
-  border: 1px solid rgba(122, 84, 44, .28);
-  padding: 40px 36px 28px;
+.quote-card.qs-neu {
+  background: #E9EEF4;
+  color: #2A3442;
+  border-radius: 30px;
+  box-shadow: 16px 16px 34px #C7D0DB, -14px -14px 32px #FFFFFF;
 }
-.quote-card.qt-paper .qc-mark { color: #B3402D; }
-.quote-card.qt-paper .qc-text {
-  font-family: "Source Han Serif SC", "Songti SC", SimSun, serif;
-  font-size: 19.5px;
-  line-height: 2;
-  letter-spacing: .035em;
+.quote-card.qs-minimal {
+  background: #FFFFFF;
+  color: #1D1E20;
+  border: 1px solid #E6E2DC;
+  border-radius: 3px;
+  box-shadow: none;
+}
+.quote-card.qs-retro {
+  background: linear-gradient(145deg, #F7ECD4, #EAD7B4);
+  color: #3B2B1E;
+  border: 1px solid #C9A97A;
+  border-radius: 5px;
+}
+.quote-card.qs-modern {
+  background: linear-gradient(135deg, #172554, #2B5C8A 58%, #4E8A9A);
+  color: #F7FBFF;
+  border-radius: 26px;
+}
+.quote-card.qs-ink {
+  background: linear-gradient(160deg, #F4EFE3, #E8DFCB);
+  color: #29251F;
+  border-left: 6px solid #A33A2B;
+  border-radius: 0 8px 8px 0;
 }
 ```
 
-右下角有一枚「官美」朱砂小印，用 `::after` 画，竖向排版并轻微旋转，像盖上去的。
+## 3. 复制与导出
 
-### 2.2 墨夜 · `qt-night`
-
-```css
-.quote-card.qt-night {
-  background: radial-gradient(100% 80% at 85% 0%, #2A3038 0%, #171B21 62%, #101318 100%);
-  color: #E8E1D2;
-  border: 1px solid rgba(196, 166, 110, .35);
-}
-.quote-card.qt-night .qc-mark { color: #C9A86A; }
-```
-
-深墨底、细金线，适合夜间阅读后直接分享，不会在信息流里发白刺眼。
-
-### 2.3 苔痕 · `qt-eye`
-
-```css
-.quote-card.qt-eye {
-  background: linear-gradient(160deg, #EEF2E6, #D8E2C9);
-  color: #2C3527;
-  border: 1px solid rgba(74, 96, 60, .22);
-}
-```
-
-低饱和静绿，适合散文、自然笔记和植物类书籍。
-
----
-
-## 3. 字号与导出
-
-| 场景 | 建议 |
-| --- | --- |
-| 手机阅读 | 正文 18–20px，行高 1.9–2.0 |
-| 社交平台 | 卡片宽 430–520px，正文不超过 6 行 |
-| 长摘录 | 换行分段；超过 8 段建议拆成两张 |
-| 引用古诗 | 可用竖排，但需要自己加 `writing-mode: vertical-rl` |
-
-阅读器目前提供两种复制：
-
-- **复制文字**：纯文本，含书名、作者与章节。
-- **复制卡片（富文本）**：复制一段带内联样式的 HTML，粘贴到支持富文本的编辑器；不支持富文本的环境会降级为纯文本。
-
-> 富文本复制是 HTML，不是图片。需要图片时请用系统截图；卡片的渐变、印章等伪元素在部分编辑器中不会保留。
-
----
+- **复制卡片图片**：用 Canvas 按当前样式重绘 2× PNG，再写入系统图片剪贴板；可直接粘贴到微信、飞书、Word 等。
+- 如果 WebView 或系统策略不允许写图片剪贴板，会自动下载 PNG，并提示已保存。
+- **复制文字**：只复制引文、书名、作者与章节的纯文本。
+- **保存 PNG**：不经过剪贴板，直接保存图片文件。
 
 ## 4. 自定义
 
-只改纸色，不动排版：
+想改某套样式，建议在自己的 CSS 库中覆盖对应 `.qs-*` 规则，而不是改 `views.css`。PNG 导出会读取卡片的计算样式，但背景渐变、圆角、边框、文字色、字体与内边距需要保持在卡片本身上，才能被 Canvas 正确重绘。
 
-```css
-.quote-card.qt-paper {
-  background: radial-gradient(120% 90% at 15% 0%, #FFF9EC, #E8D5B4);
-  color: #352718;
-}
-```
-
-换印章文字：
-
-```css
-.quote-card.qt-paper::after {
-  content: "你的名字";
-  letter-spacing: .06em;
-}
-```
-
-去掉印章：
-
-```css
-.quote-card.qt-paper::after { display: none; }
-```
-
-调整导出宽度（会影响长文换行）：
-
-```css
-.quote-wrap { --quote-w: 480px; }
-```
-
----
-
-## 5. 已知限制
-
-- 富文本复制不包含 `::before` / `::after` 装饰（引号光晕、印章、纸纹），只保留背景、文字色、字体、分隔线等内联样式。
-- 卡片样式选择器里的 `.reader` 规则会作用于弹窗背后的阅读页；写自定义卡片 CSS 时请只选择 `.quote-card`。
-- 深色主题下切到「宣纸」仍然是暖白卡，这是主题本身的设计，不随界面夜间模式反转。
+不要重新加入品牌字样或二维码水印；分享卡只保留书名、作者、正文与必要的章节信息。

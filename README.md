@@ -17,7 +17,7 @@
 
 ## 一 界面
 
-书架、阅读页与设置页。截图使用示例书库，不含个人数据。
+书架、阅读页、设置页与 AI 问答页。截图使用示例书库，不含个人数据。
 
 <p align="center">
   <img src="docs/screenshots/home.webp" alt="墨悦书架" width="100%">
@@ -26,6 +26,10 @@
 <p align="center">
   <img src="docs/screenshots/reader.webp" alt="墨悦阅读页" width="49%">
   <img src="docs/screenshots/settings.webp" alt="墨悦设置页" width="49%">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/ai.webp" alt="墨悦 AI 问答" width="100%">
 </p>
 
 ## 二 安装
@@ -37,6 +41,8 @@
 支持 EPUB、TXT、Markdown、FB2、HTML、带文字层的 PDF，以及 CBZ / ZIP 漫画。
 
 数据默认保存在 `%APPDATA%\com.moread.desktop\`，可在设置中整体迁移。便携模式可在 exe 同目录放置空的 `moread.portable`，数据将写入 `MoReadData\`。
+
+仓库内的 Inno Setup 脚本 `mrd.iss` 可选关联 EPUB / TXT / MOBI / AZW3 / FB2，并在卸载时清理 WebView2 缓存与旧插件残留，保留书库、笔记和设置；AI 密钥文件会随卸载删除，避免留下敏感信息。
 
 程序未做代码签名。若 Windows 提示「已保护你的电脑」，选择「更多信息 → 仍要运行」。
 
@@ -65,15 +71,13 @@ GNU 工具链亦可构建，但 exe 会依赖同目录的 `WebView2Loader.dll`�
 MoRead/
 ├─ src/
 │  ├─ lib.rs         生命周期、托盘、全局快捷键、窗口与 AppState
-│  ├─ commands.rs    Tauri command：导入、阅读、笔记、统计、同步、小窗
+│  ├─ commands.rs    Tauri command：导入、阅读、笔记、统计、同步、AI 网络代理
 │  ├─ formats.rs     EPUB / TXT / Markdown / FB2 / HTML / PDF / CBZ 解析
-│  ├─ plugins.rs     插件安装、权限、存储、HTTP 代理与 plugin:// 协议
 │  ├─ model.rs       前后端共享的数据模型
 │  ├─ store.rs       JSON 原子写入与进度分文件
 │  ├─ btnd.rs        BetterTND 定位、直读与更新进程边界
 │  ├─ dav.rs         WebDAV 同步
-│  ├─ fonts.rs       字体导入与兼容处理
-│  └─ builtin_plugins/  Vela 同步 / 官美 / AI 问答 / 朗读 / 阅读目标 / 环境音 / 摘录整理
+│  └─ fonts.rs       字体导入与兼容处理
 ├─ ui/
 │  ├─ index.html     主窗口
 │  ├─ mini.html      阅读小窗
@@ -85,7 +89,7 @@ MoRead/
 └─ tauri.conf.json
 ```
 
-文档库在仓库根目录 [`docs/`](docs/README.md)，包含快速上手、自定义 CSS、插件开发与七个内置插件说明。软件内「关于」「书架」「统计」「笔记」「插件」以及阅读快捷设置都提供「文档」入口，点击后用系统浏览器打开对应网页。
+文档库在仓库根目录 [`docs/`](docs/README.md)，包含快速上手与自定义 CSS。软件内「关于」「书架」「统计」「笔记」「摘录」「AI 问答」以及阅读快捷设置都提供「文档」入口，点击后用系统浏览器打开对应网页。
 
 前端只负责渲染与交互。文件、解析、持久化和系统能力均经 `commands.rs` 进入 Rust。
 
@@ -99,30 +103,21 @@ MoRead/
 - **排版**：字号、行距、字距、段距、页边距、两端对齐、首字下沉；单栏 / 双栏、横排 / 竖排、简繁转换均可调。
 - **奏折模式**：正文按段拆成竖排纸卷，滚轮向左翻下一张、向右翻上一张，不再上下滚动找文字。
 - **按书保存**：字体、排版、翻页方式、阅读方向、阅读色与进度按书独立保存。
-- **划线**：摘录、高亮、笔记、书签、目录与全书搜索；可生成引用卡片。
+- **划线**：摘录、高亮、笔记、书签、目录与全书搜索；引用卡片提供新拟态、极简、复古、现代、墨韵五套样式，复制按钮会把卡片 PNG 直接写入系统图片剪贴板，浏览器拒绝时才保存 PNG。
 - **书签与笔记页**：汇总全库划线、笔记、书签，支持类型 / 书籍筛选、搜索、跳回原文与删除。
+- **摘录整理**：把全库划线、笔记与书签放到一张桌上，按书 / 类型 / 关键词筛选，复制为 Markdown、纯文本或 JSON，一键回到原文。
+- **AI 问答**：官方侧边栏页面，支持 OpenAI、DeepSeek、Moonshot、智谱 GLM、硅基流动、本机 Ollama 与自定义 OpenAI 兼容服务；划词气泡可直接「问 AI」，可携带书籍信息、划线、书签与阅读时长。密钥保存在本机 `ai-config.json`，不进入设置备份。
 - **阅读统计**：累计时长、今日、连续天数、次数、字数、近 30 天柱状图、7×12 时段热力图、书籍分布圆环与 Top 5。
 - **阅读小窗**：独立浮动窗，可调底色、透明度、字号、字体、行距、段距与自动翻页。
-- **插件生态**：zip 安装 / 启用 / 停用 / 卸载；manifest 权限、网络主机白名单、本地存储、`plugin://` 资源协议与插件页面。
-- **首批插件**：Vela 同步（进度 / 文件 / 时长 / 书签）、官美（三套纸面与引用卡）、AI 问答（自定义服务商与本地密钥）。
-- **扩展插件**：朗读（系统语音逐句）、阅读目标（每日时长与七日完成度）、环境音（Web Audio 合成）、摘录整理（全库筛选与 Markdown / JSON 导出）。
+- **系统托盘**：设置中可开关托盘；「关闭时后台运行」默认关闭，开启后关闭窗口才驻留托盘继续计时，关闭托盘则点关闭直接退出。
 - **TXT 分章**：扩充中文章节、卷、上下部与英文 Volume/Chapter 规则；导入前可预览分章结果。
 - **番茄书库**：只读定位 BetterTND，直接读取其下载目录；更新请求交由 BTND 执行，只结束墨悦自己拉起的进程。
 - **WebDAV**：书库、进度、书签、笔记与统计可同步至用户自有网盘。
 - **数据管理**：数据目录可迁移，缓存可清理，设置可导出与导入。
 
-自定义样式见 [docs/guide/custom-css.md](docs/guide/custom-css.md)，插件开发见 [docs/guide/plugins.md](docs/guide/plugins.md)，快速上手见 [docs/guide/getting-started.md](docs/guide/getting-started.md)。
+自定义样式见 [docs/guide/custom-css.md](docs/guide/custom-css.md)，快速上手见 [docs/guide/getting-started.md](docs/guide/getting-started.md)。
 
-## 六 0.17Beta 更新
-
-- 新增插件系统与七个内置插件；插件包支持权限声明、网络白名单、独立存储与卸载清理。
-- 奏折模式重做：按段独立竖排成列，滚轮横向翻张，修复整段粘连。
-- 统计页重构：柱状图、热力图、圆环图与新指标口径；新增书签与笔记汇总页。
-- TXT 分章扩充常见章节 / 卷 / 上下部格式，新增导入前分章预览。
-- 文档库迁到仓库 `docs/`，软件内多处加入「文档」入口。
-- 版本号改为 0.17Beta；发布构建保持单文件，目标 ≤ 15 MB。
-
-## 七 边界
+## 六 边界
 
 - PDF 仅提取文字层，不渲染扫描版与复杂版式。
 - CBR / RAR 需先解压或转为 CBZ；MOBI / AZW3 需先转为 EPUB。
@@ -130,16 +125,14 @@ MoRead/
 - 老板键依赖系统全局快捷键；被其他程序占用时需在设置中更换。
 - 番茄书库只识别 `TomatoDesk.exe` 所在目录及 `downloads` 结构；目录改版后需重新定位。
 
-## 八 许可
+## 七 许可
 
 本项目以 Apache License 2.0 发布，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
 
 第三方依赖及随软件分发的第三方资源不适用 Apache-2.0，遵循各自授权。对外分发前请确认相应权利。
 
-## 九 致谢
+## 八 致谢
 
-- [Tauri](https://tauri.app/)：桌面壳、窗口与系统能力
-- [Rust](https://www.rust-lang.org/) 与所有开源依赖
 - [BetterTND](https://github.com/zherunh/BETTERNTD)：番茄书库下载与更新
 
 ---

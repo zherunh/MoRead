@@ -1,5 +1,7 @@
 import { invoke, listen } from "./api.js";
+import { openAiBubble } from "./ai.js";
 import { bus, go } from "./bus.js";
+import { openDocs } from "./docs.js";
 import { icon } from "./icons.js";
 import {
   activateCssPreset,
@@ -71,6 +73,7 @@ const HL_COLORS = [
 let lastLayoutWidth = 0;
 let clockTimer = null;
 let selection = null;
+let chromeSelectionHandler = null;
 let autoTurnTimer = null;
 let reminderTimer = null;
 let readingStartedAt = 0;
@@ -81,6 +84,11 @@ function computeRatio() {
   const vp = document.getElementById("readerViewport");
   if (!vp) return 0;
   const c = readerCfg();
+  const memorial = document.getElementById("reader")?.dataset.mode === "memorial" || c.pageMode === "memorial";
+  if (memorial) {
+    const max = vp.scrollWidth - vp.clientWidth;
+    return max > 0 ? Math.min(1, Math.max(0, 1 - vp.scrollLeft / max)) : 0;
+  }
   if (c.writingMode === "vertical") {
     const max = vp.scrollWidth - vp.clientWidth;
     return max > 0 ? Math.min(1, Math.max(0, 1 - vp.scrollLeft / max)) : 0;
@@ -157,9 +165,24 @@ function flushTime() {
   if (state.readSeconds < 5) return;
   const secs = state.readSeconds;
   state.readSeconds = 0;
-  // 一天 12 格、每格 2 小时：把这段阅读记到当前时段，热力图才有意义。
-  const slot = Math.min(11, Math.floor(new Date().getHours() / 2));
-  invoke("add_reading_time", { date: dateKey(), seconds: secs, slot })
+  // 一天 12 格、每格 2 小时：传当前小时，由后端折成格子。
+  const slot = new Date().getHours();
+  const book = state.book;
+  const pct = Math.max(0, Math.min(100, Number(state.livePercent ?? book?.progress?.percent ?? 0)));
+  const prev = Number(state.lastStatsPercent ?? pct);
+  const delta = Math.max(0, pct - prev);
+  const words = book?.wordCount ? Math.round((delta / 100) * book.wordCount) : 0;
+  state.lastStatsPercent = pct;
+  const counted = !state.sessionCounted;
+  if (counted) state.sessionCounted = true;
+  invoke("add_reading_time", {
+    date: dateKey(),
+    seconds: secs,
+    slot,
+    bookId: book?.id || null,
+    words,
+    session: counted,
+  })
     .then((stats) => {
       state.stats = stats;
     })
@@ -232,6 +255,9 @@ export async function openReader(id, opts = {}) {
     }
     state.settings.lastBook = book.id;
     book.lastReadAt = Date.now();
+    state.lastStatsPercent = Number(book.progress?.percent || 0);
+    state.sessionCounted = false;
+    state.lastSelection = "";
     upsertBook(book);
     state.view = "reader";
     setTitleMeta("阅读中");
@@ -243,6 +269,7 @@ export async function openReader(id, opts = {}) {
     state.chapterCount = book.chapterCount || 1;
     state.page = 0;
     state.pages = 1;
+    document.getElementById("app")?.classList.add("reading");
     renderShell();
     bus.emit("route", { view: "reader" });
     await loadChapter(state.chapterIndex, {
@@ -277,23 +304,45 @@ function persistReading(patch = {}, opts = {}) {
   startAutoTurn();
 }
 
-function applyReaderMode(next) {
-  const reader = document.getElementById("reader");
+export function applyReaderMode(next) {  const reader = document.getElementById("reader");
   if (!reader) return;
   const wasVertical = reader.dataset.writing === "vertical";
-  reader.dataset.mode = next.writingMode === "vertical" ? "scroll" : next.pageMode;
-  reader.dataset.writing = next.writingMode;
-  if (wasVertical !== (next.writingMode === "vertical")) rerenderChapterBody();
+  const memorial = next.pageMode === "memorial";
+  reader.dataset.mode = memorial ? "memorial" : next.writingMode === "vertical" ? "scroll" : next.pageMode;
+  reader.dataset.writing = memorial ? "horizontal" : next.writingMode;
+  if (wasVertical && !memorial) rerenderChapterBody();
   applyReaderStyle(reader);
   const chapter = document.getElementById("chapter");
-  if (chapter && (next.writingMode === "vertical" || next.pageMode !== "paged")) {
-    // 退出翻页/竖排时，清掉分页内联尺寸，否则滚动模式会被上一页的固定高度裁掉。
+  if (chapter && (memorial || chapter.dataset.memorial || next.writingMode === "vertical" || next.pageMode !== "paged")) {
+    // 退出翻页/竖排/奏折时，清掉分页内联尺寸，否则滚动模式会被上一页的固定高度裁掉。
     chapter.style.height = "";
     chapter.style.width = "";
     chapter.style.margin = "";
     chapter.style.columnWidth = "";
     chapter.style.columnGap = "";
     chapter.style.transform = "";
+    chapter.style.transition = "";
+    chapter.style.display = "";
+    chapter.style.flexDirection = "";
+    const body = chapter.querySelector(".chapter-body");
+    if (body) {
+      body.style.display = "";
+      body.style.flexDirection = "";
+      body.style.height = "";
+      body.style.width = "";
+      body.style.columnWidth = "";
+      body.style.columnGap = "";
+      body.style.alignItems = "";
+      body.querySelectorAll(":scope > p, :scope > blockquote, :scope > div").forEach((el) => {
+        el.style.width = "";
+        el.style.height = "";
+        el.style.padding = "";
+        el.style.flex = "";
+        el.style.display = "";
+        el.style.writingMode = "";
+        el.style.textOrientation = "";
+      });
+    }
     const pw = document.querySelector(".page-window");
     if (pw) {
       pw.style.width = "";
@@ -302,7 +351,14 @@ function applyReaderMode(next) {
     }
   }
   const vp = document.getElementById("readerViewport");
-  if (next.writingMode === "vertical") {
+  if (memorial) {
+    if (chapter) chapter.dataset.memorial = "1";
+    layoutMemorial(computeRatio());
+  } else if (chapter && chapter.dataset.memorial) {
+    chapter.dataset.memorial = "";
+    if (chapter) chapter.style.display = "";
+    layoutDebounced();
+  } else if (next.writingMode === "vertical") {
     if (vp) {
       vp.scrollTop = 0;
       requestAnimationFrame(() => {
@@ -353,30 +409,73 @@ function renderShell() {
   applyReaderStyle(state.readerEl);
 
   const reader = state.readerEl;
-  // 悬浮头只在鼠标活动时出现，停住约 2.2 秒后自动退场，不再因为指针停在页面上而常驻。
+  const top = document.getElementById("readerTop");
+  // 顶栏只在指针接近阅读区上缘时出现；开始选区、已有选区或拖动时立即收起，
+  // 避免奏折模式划词时顶栏盖住手指/鼠标。
   let chromeTimer = 0;
-  const hideChromeSoon = () => {
+  let selecting = false;
+  const hasSelection = () => Boolean(window.getSelection()?.toString().trim());
+  const hideChrome = () => {
+    clearTimeout(chromeTimer);
+    reader.classList.remove("show-chrome");
+  };
+  const hideChromeSoon = (ms = 2200) => {
     clearTimeout(chromeTimer);
     chromeTimer = window.setTimeout(() => {
       if (document.querySelector(".drawer, .modal-layer:not(.hidden), .palette-layer:not(.hidden)")) return;
+      if (hasSelection()) return;
       reader.classList.remove("show-chrome");
-    }, 2200);
+    }, ms);
   };
   const showChrome = () => {
-    if (reader.classList.contains("show-chrome")) {
-      hideChromeSoon();
-      return;
-    }
+    if (hasSelection()) return;
+    clearTimeout(chromeTimer);
     reader.classList.add("show-chrome");
     hideChromeSoon();
   };
-  reader.addEventListener("pointermove", showChrome, { passive: true });
-  reader.addEventListener("pointerenter", showChrome, { passive: true });
-  reader.addEventListener("pointerdown", showChrome, { passive: true });
-  reader.addEventListener("pointerleave", () => {
-    clearTimeout(chromeTimer);
-    reader.classList.remove("show-chrome");
+  reader.addEventListener(
+    "pointermove",
+    (e) => {
+      if (selecting || e.buttons || hasSelection()) return;
+      const nearTop = e.clientY - reader.getBoundingClientRect().top <= 18;
+      if (nearTop) showChrome();
+    },
+    { passive: true }
+  );
+  reader.addEventListener(
+    "pointerdown",
+    (e) => {
+      selecting = true;
+      if (!e.target.closest("#readerTop")) hideChrome();
+    },
+    { passive: true }
+  );
+  reader.addEventListener("pointerup", () => {
+    selecting = false;
+    if (hasSelection()) hideChrome();
+    else hideChromeSoon(900);
   });
+  reader.addEventListener("pointercancel", () => {
+    selecting = false;
+    hideChrome();
+  });
+  reader.addEventListener("pointerleave", hideChrome);
+  top?.addEventListener("pointerenter", () => {
+    if (!hasSelection()) showChrome();
+  });
+  top?.addEventListener("pointermove", () => {
+    if (!hasSelection()) hideChromeSoon();
+  });
+  if (chromeSelectionHandler) document.removeEventListener("selectionchange", chromeSelectionHandler);
+  chromeSelectionHandler = () => {
+    if (!document.getElementById("reader")) {
+      document.removeEventListener("selectionchange", chromeSelectionHandler);
+      chromeSelectionHandler = null;
+      return;
+    }
+    if (hasSelection()) hideChrome();
+  };
+  document.addEventListener("selectionchange", chromeSelectionHandler);
   reader.addEventListener("click", (e) => {
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act) {
@@ -413,6 +512,16 @@ function renderShell() {
     "wheel",
     (e) => {
       const c = readerCfg();
+      if (document.getElementById("reader")?.dataset.mode === "memorial" || c.pageMode === "memorial") {
+        e.preventDefault();
+        const now = Date.now();
+        if (now < wheelLock) return;
+        if (Math.abs(e.deltaY) < 4 && Math.abs(e.deltaX) < 4) return;
+        wheelLock = now + 360;
+        // 奏折：滚轮向右（delta > 0）翻上一张，向左翻下一张。
+        turn(e.deltaY > 0 || e.deltaX > 0 ? -1 : 1);
+        return;
+      }
       if (c.pageMode !== "paged" || c.writingMode === "vertical") return;
       e.preventDefault();
       const now = Date.now();
@@ -444,6 +553,9 @@ function renderShell() {
 
   if (initial.pageMode === "paged") {
     document.getElementById("reader").dataset.mode = "paged";
+  } else if (initial.pageMode === "memorial") {
+    document.getElementById("reader").dataset.mode = "memorial";
+    document.getElementById("reader").dataset.writing = "horizontal";
   }
 }
 
@@ -467,7 +579,12 @@ export function leaveReader() {
   stopClock();
   stopAutoTurn();
   stopReminder();
+  document.getElementById("app")?.classList.remove("reading");
   delete document.documentElement.dataset.readerMode;
+  if (chromeSelectionHandler) {
+    document.removeEventListener("selectionchange", chromeSelectionHandler);
+    chromeSelectionHandler = null;
+  }
   document.removeEventListener("mouseup", onSelectionMouseUp);
   window.removeEventListener("resize", layoutDebounced);
   state.readerRO?.disconnect?.();
@@ -624,6 +741,12 @@ export async function loadChapter(index, opts = {}) {
     state.book.chapterCount = data.chapterCount;
     state.page = 0;
     state.pages = 1;
+    bus.emit("reader:chapter", {
+      index: data.index,
+      title: data.title || "",
+      count: data.chapterCount,
+      bookId: state.book.id,
+    });
 
     const chapter = document.getElementById("chapter");
     if (!chapter) return;
@@ -674,7 +797,10 @@ export async function loadChapter(index, opts = {}) {
     const c = readerCfg();
     requestAnimationFrame(() => {
       layoutVerticalText();
-      if (c.writingMode === "vertical") {
+      const memorial = document.getElementById("reader")?.dataset.mode === "memorial";
+      if (memorial) {
+        layoutMemorial(ratio);
+      } else if (c.writingMode === "vertical") {
         if (vp) {
           vp.scrollTop = 0;
           vp.scrollLeft = 0;
@@ -694,7 +820,8 @@ export async function loadChapter(index, opts = {}) {
       if (opts.query) highlightQuery(opts.query);
       chapter.querySelectorAll("img").forEach((img) =>
         img.addEventListener("load", () => {
-          if (readerCfg().pageMode === "paged" && readerCfg().writingMode !== "vertical") layoutPaged(0.4);
+          if (readerCfg().pageMode === "memorial") layoutMemorial(computeRatio());
+          else if (readerCfg().pageMode === "paged" && readerCfg().writingMode !== "vertical") layoutPaged(0.4);
         })
       );
     });
@@ -723,6 +850,25 @@ export function turn(dir) {
   if (!state.chapter) return;
   const total = state.chapterCount || 1;
   const c = readerCfg();
+  if (document.getElementById("reader")?.dataset.mode === "memorial" || c.pageMode === "memorial") {
+    const vp = document.getElementById("readerViewport");
+    if (!vp) return;
+    const step = Math.max(240, vp.clientWidth * 0.92);
+    const max = vp.scrollWidth - vp.clientWidth;
+    const atEnd = vp.scrollLeft <= 24;
+    const atStart = vp.scrollLeft >= max - 24;
+    const forward = dir > 0;
+    if (forward && atEnd) {
+      if (state.chapterIndex < total - 1) return loadChapter(state.chapterIndex + 1, { scroll: 0 });
+      return toast("全书读完，去写点什么吧", "", 2200);
+    }
+    if (!forward && atStart) {
+      if (state.chapterIndex > 0) return loadChapter(state.chapterIndex - 1, { scroll: 1 });
+      return;
+    }
+    vp.scrollBy({ left: forward ? -step : step, behavior: "smooth" });
+    return;
+  }
   if (c.writingMode === "vertical") {
     const vp = document.getElementById("readerViewport");
     if (!vp) return;
@@ -834,8 +980,97 @@ function layoutPaged(keepRatio = 0) {
   });
 }
 
+/* ------------------------------- memorial -------------------------------- */
+// 奏折：正文按“段”拆成一张张竖排的纸，段落之间横向排开。
+// 方向与古籍一致：标题在最右，向左依次读下去；滚轮向左翻下一张、向右翻上一张。
+function layoutMemorial(keepRatio = 0) {
+  const reader = document.getElementById("reader");
+  if (reader?.dataset.mode !== "memorial" || !state.book) return;
+  const vp = document.getElementById("readerViewport");
+  const chapter = document.getElementById("chapter");
+  const pageWindow = document.querySelector(".page-window");
+  if (!reader || !vp || !chapter || !pageWindow) return;
+  const ratio = Math.max(0, Math.min(1, keepRatio));
+  vp.scrollTop = 0;
+  const padTop = document.getElementById("app")?.classList.contains("immersive") ? 74 : 22;
+  const padBottom = 52;
+  const pageH = Math.max(260, vp.clientHeight - padTop - padBottom);
+  const sheet = Math.max(300, Math.min(560, Math.round(vp.clientWidth * 0.78)));
+  reader.style.setProperty("--sheet-w", `${sheet}px`);
+  reader.dataset.columns = "1";
+  // 纸卷是一条连续的横轴，页窗口本身不再限制宽度。
+  pageWindow.style.width = "max-content";
+  pageWindow.style.height = `${pageH}px`;
+  pageWindow.style.margin = `${padTop}px 0 24px`;
+  chapter.style.width = "max-content";
+  chapter.style.height = `${pageH}px`;
+  chapter.style.margin = "0";
+  chapter.style.columnWidth = "auto";
+  chapter.style.columnGap = "0";
+  chapter.style.transform = "none";
+  chapter.style.transition = "none";
+  chapter.style.display = "flex";
+  chapter.style.flexDirection = "row-reverse";
+  const body = chapter.querySelector(".chapter-body");
+  if (body) {
+    body.style.display = "flex";
+    body.style.flexDirection = "row-reverse";
+    body.style.height = "100%";
+    body.style.width = "max-content";
+    body.style.columnWidth = "auto";
+    body.style.columnGap = "0";
+    body.style.alignItems = "stretch";
+    // EPUB 常把整章包在 <section> 里。奏折要按段分列，先把这个单层壳拆掉，
+    // 让每个 p 成为横向纸卷的直接子项；切章重绘后会恢复原始结构。
+    const only = body.children.length === 1 ? body.firstElementChild : null;
+    if (only && only.matches("section, div") && only.querySelector("p, blockquote, h1, h2, h3, h4, h5, h6")) {
+      while (only.firstChild) body.insertBefore(only.firstChild, only);
+      only.remove();
+    }
+  }
+  // 空段落（卷首留白、分隔）不占一张纸。EPUB 常把正文包在 <section> 里，
+  // 所以按“叶子块”取段落，而不是只取 .chapter-body 的直接子元素。
+  let blocks = [...chapter.querySelectorAll(".chapter-body p, .chapter-body blockquote, .chapter-body h1, .chapter-body h2, .chapter-body h3, .chapter-body h4, .chapter-body h5, .chapter-body h6, .chapter-body figure, .chapter-body pre")];
+  if (!blocks.length) blocks = [...chapter.querySelectorAll(".chapter-body > div, .chapter-body > section")];
+  else blocks = blocks.filter((b) => !b.querySelector("p, blockquote, h1, h2, h3, h4, h5, h6, figure, pre"));
+  const cs = getComputedStyle(chapter);
+  const fs = parseFloat(cs.fontSize) || 19;
+  const lh = parseFloat(cs.lineHeight) || fs * 1.9;
+  const usable = Math.max(120, pageH - 52);
+  const perCol = Math.max(6, Math.floor(usable / Math.max(1, lh)) - 1);
+  blocks.forEach((p) => {
+    if (!p.textContent.trim() && !p.querySelector("img")) {
+      p.style.display = "none";
+      return;
+    }
+    p.style.display = "";
+    p.style.flex = "0 0 auto";
+    p.style.height = "100%";
+    p.style.writingMode = "vertical-rl";
+    p.style.textOrientation = "mixed";
+    p.style.padding = "20px 2px 16px";
+    if (p.querySelector("img") && !p.textContent.trim()) {
+      p.style.width = `${Math.min(520, Math.round(vp.clientWidth * 0.7))}px`;
+    } else {
+      const chars = p.textContent.replace(/\s+/g, "").length + 2;
+      const cols = Math.max(1, Math.min(90, Math.ceil(chars / perCol)));
+      p.style.width = `${Math.ceil(cols * Math.max(1, lh) + 6)}px`;
+    }
+  });
+  const total = Math.max(chapter.scrollWidth, vp.clientWidth);
+  const max = Math.max(0, total - vp.clientWidth);
+  state.memorialPages = Math.max(1, Math.ceil(total / sheet));
+  vp.scrollLeft = max * (1 - ratio);
+  paintProgress();
+}
+
 const layoutDebounced = debounce(() => {
-  if (readerCfg().writingMode === "vertical") {
+  const c = readerCfg();
+  if (document.getElementById("reader")?.dataset.mode === "memorial") {
+    layoutMemorial(computeRatio());
+    return;
+  }
+  if (c.writingMode === "vertical") {
     rerenderChapterBody();
     return;
   }
@@ -906,6 +1141,8 @@ function onSelectionMouseUp(e) {
     if (!rect || !rect.width) return;
     showSelection(rect, text);
     selection = { start, end, text, rect };
+    state.lastSelection = text.slice(0, 2000);
+    bus.emit("reader:selection", { text: state.lastSelection, chapterIndex: state.chapterIndex || 0 });
   }, 12);
 }
 
@@ -921,6 +1158,7 @@ function showSelection(rect, text) {
     <button data-note="1" title="高亮并写笔记">${icon("note")}</button>
     <button data-copy="1" title="复制摘录">${icon("copy")}</button>
     <button data-quote="1" title="生成引用卡片">${icon("quote")}</button>
+    <button data-ai="1" title="问 AI">${icon("sparkle")}</button>
     <button data-cancel="1" title="取消">${icon("close")}</button>`;
   document.body.appendChild(pop);
   const w = pop.offsetWidth;
@@ -937,6 +1175,7 @@ function showSelection(rect, text) {
     const note = e.target.closest("[data-note]");
     const copy = e.target.closest("[data-copy]");
     const quote = e.target.closest("[data-quote]");
+    const ai = e.target.closest("[data-ai]");
     const cancel = e.target.closest("[data-cancel]");
     if (cancel) return hideSelection();
     if (copy) {
@@ -948,6 +1187,11 @@ function showSelection(rect, text) {
     }
     if (quote) {
       showQuoteCard(text);
+      return hideSelection();
+    }
+    if (ai) {
+      const rect = selection?.rect || null;
+      openAiBubble({ text, rect });
       return hideSelection();
     }
     if (!selection) return;
@@ -970,107 +1214,343 @@ function showSelection(rect, text) {
   });
 }
 
-function quoteClipboardHtml(card) {
-  const cs = getComputedStyle(card);
-  const textEl = card.querySelector(".qc-text");
-  const meta = card.querySelector(".qc-meta");
-  const title = meta?.querySelector("span")?.textContent || "";
-  const author = meta?.querySelector("em")?.textContent || "";
-  const paras = [...(textEl?.querySelectorAll("p") || [])].map((p) => p.textContent.trim()).filter(Boolean);
-  const lines = paras.length ? paras : [textEl?.textContent?.trim() || ""];
-  const text = lines
-    .filter(Boolean)
-    .map((line, i) => `<p style="margin:0 0 ${i === lines.length - 1 ? "0" : ".7em"};">${escapeHtml(line)}</p>`)
-    .join("");
-  const muted = getComputedStyle(meta?.querySelector("span") || card).color;
-  const rule = getComputedStyle(card.querySelector(".qc-rule") || card).backgroundColor;
-  return `<div style="box-sizing:border-box;width:430px;max-width:100%;padding:34px 32px 24px;border-radius:6px;background:${cs.backgroundColor};color:${cs.color};font-family:${cs.fontFamily};box-shadow:0 20px 40px -24px rgba(0,0,0,.42);">
-    <div style="font-family:Georgia,serif;font-size:64px;line-height:.7;opacity:.22;">“</div>
-    <div style="margin-top:26px;font-size:19px;line-height:1.9;letter-spacing:.02em;">${text}</div>
-    <div style="margin-top:30px;display:flex;gap:9px;align-items:baseline;font-size:10px;color:${muted};"><span>${escapeHtml(title)}</span>${author ? `<em style="font-style:normal;opacity:.72;">${escapeHtml(author)}</em>` : ""}</div>
-    <div style="height:1px;margin-top:15px;background:${rule};opacity:.6;"></div>
-    <div style="margin-top:14px;font-size:8px;letter-spacing:.22em;opacity:.5;">墨悦 · MOREAD</div>
-  </div>`;
+const QUOTE_STYLE_META = {
+  retro: {
+    bg1: "#f7ecd4",
+    bg2: "#ead7b4",
+    color: "#3b2b1e",
+    muted: "#7a5a42",
+    mark: "#9c4a32",
+    rule: "rgba(120,80,40,.32)",
+    border: "#c9a97a",
+    radius: 6,
+    body: 31,
+    line: 2,
+  },
+  minimal: {
+    bg1: "#ffffff",
+    bg2: "#ffffff",
+    color: "#1d1e20",
+    muted: "#77736c",
+    mark: "#b7aa96",
+    rule: "rgba(30,30,30,.14)",
+    border: "#e6e2dc",
+    radius: 3,
+    body: 31,
+    line: 2.02,
+  },
+  neu: {
+    bg1: "#e9eef4",
+    bg2: "#e9eef4",
+    color: "#2a3442",
+    muted: "#687586",
+    mark: "#71839a",
+    rule: "rgba(58,74,94,.13)",
+    border: "#ffffff",
+    radius: 34,
+    body: 31,
+    line: 1.98,
+  },
+  modern: {
+    bg1: "#172554",
+    bg2: "#2b5c8a",
+    bg3: "#4e8a9a",
+    color: "#f7fbff",
+    muted: "rgba(247,251,255,.72)",
+    mark: "#9ed8e4",
+    rule: "rgba(255,255,255,.26)",
+    border: "rgba(255,255,255,.12)",
+    radius: 30,
+    body: 32,
+    line: 1.92,
+  },
+  ink: {
+    bg1: "#f4efe3",
+    bg2: "#e8dfcb",
+    color: "#29251f",
+    muted: "#6d6154",
+    mark: "#a33a2b",
+    rule: "rgba(70,48,34,.22)",
+    border: "#d7c7ac",
+    radius: 9,
+    body: 31,
+    line: 2,
+  },
+};
+
+function canvasRoundRect(ctx, x, y, w, h, r) {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
 }
+
+function wrapCanvasText(ctx, text, maxWidth) {
+  const out = [];
+  let line = "";
+  for (const ch of String(text || "")) {
+    if (ch === "\n") {
+      if (line) out.push(line);
+      line = "";
+      continue;
+    }
+    const next = line + ch;
+    if (line && ctx.measureText(next).width > maxWidth) {
+      out.push(line);
+      line = ch;
+    } else {
+      line = next;
+    }
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+function fitCanvasText(ctx, text, maxWidth) {
+  const src = String(text || "");
+  if (ctx.measureText(src).width <= maxWidth) return src;
+  let out = "";
+  for (const ch of src) {
+    if (ctx.measureText(`${out}${ch}…`).width > maxWidth) break;
+    out += ch;
+  }
+  return `${out}…`;
+}
+
+async function renderQuotePng({ title, author, lines, style, fontFamily }) {
+  const meta = QUOTE_STYLE_META[style] || QUOTE_STYLE_META.retro;
+  const W = 860;
+  const pad = 68;
+  const bodySize = meta.body;
+  const bodyLine = Math.round(bodySize * meta.line);
+  const measure = document.createElement("canvas").getContext("2d");
+  const family = fontFamily || '"Source Han Serif SC", "Noto Serif SC", "Songti SC", SimSun, serif';
+  measure.font = `${bodySize}px ${family}`;
+  const blocks = (lines.length ? lines : [" "]).map((p) => wrapCanvasText(measure, p, W - pad * 2));
+  const bodyHeight =
+    blocks.reduce((n, block) => n + Math.max(1, block.length) * bodyLine, 0) + Math.max(0, blocks.length - 1) * 14;
+  const markArea = 122;
+  const metaGap = 48;
+  const metaHeight = 34;
+  const ruleGap = 28;
+  const bottom = 58;
+  const maxHeight = 12000;
+  let height = Math.max(640, pad + markArea + bodyHeight + metaGap + metaHeight + ruleGap + bottom);
+  if (height > maxHeight) {
+    const maxBody = maxHeight - (pad + markArea + metaGap + metaHeight + ruleGap + bottom);
+    const kept = [];
+    let used = 0;
+    for (const block of blocks) {
+      const cost = Math.max(1, block.length) * bodyLine + (kept.length ? 14 : 0);
+      if (used + cost > maxBody) break;
+      kept.push(block);
+      used = cost + used;
+    }
+    if (kept.length) {
+      const last = kept[kept.length - 1];
+      if (last.length) last[last.length - 1] = `${last[last.length - 1].replace(/…$/, "")}…`;
+    } else {
+      kept.push(["…"]);
+      used = bodyLine;
+    }
+    height = maxHeight;
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = W * 2;
+  canvas.height = height * 2;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(2, 2);
+  ctx.textBaseline = "top";
+
+  if (style === "neu") {
+    ctx.save();
+    ctx.shadowColor = "rgba(155,171,192,.62)";
+    ctx.shadowBlur = 36;
+    ctx.shadowOffsetX = 13;
+    ctx.shadowOffsetY = 15;
+    canvasRoundRect(ctx, 1, 1, W - 2, height - 2, meta.radius);
+    ctx.fillStyle = meta.bg1;
+    ctx.fill();
+    ctx.restore();
+  } else if (style === "modern") {
+    const g = ctx.createLinearGradient(0, 0, W, height);
+    g.addColorStop(0, meta.bg1);
+    g.addColorStop(0.58, meta.bg2);
+    g.addColorStop(1, meta.bg3);
+    canvasRoundRect(ctx, 0, 0, W, height, meta.radius);
+    ctx.fillStyle = g;
+    ctx.fill();
+  } else {
+    const g = ctx.createLinearGradient(0, 0, W, height);
+    g.addColorStop(0, meta.bg1);
+    g.addColorStop(1, meta.bg2);
+    canvasRoundRect(ctx, 0.5, 0.5, W - 1, height - 1, meta.radius);
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = meta.border;
+    ctx.lineWidth = style === "minimal" ? 1.4 : 2;
+    ctx.stroke();
+  }
+  if (style === "retro") {
+    canvasRoundRect(ctx, 12, 12, W - 24, height - 24, 3);
+    ctx.strokeStyle = "rgba(120,80,40,.18)";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+  if (style === "ink") {
+    ctx.save();
+    canvasRoundRect(ctx, 0.5, 0.5, W - 1, height - 1, meta.radius);
+    ctx.clip();
+    ctx.fillStyle = "#a33a2b";
+    ctx.fillRect(0, 0, 10, height);
+    ctx.restore();
+  }
+  if (style === "neu") {
+    ctx.strokeStyle = "rgba(255,255,255,.85)";
+    ctx.lineWidth = 1.5;
+    canvasRoundRect(ctx, 1, 1, W - 2, height - 2, meta.radius);
+    ctx.stroke();
+  }
+
+  ctx.font = `112px Georgia, "Times New Roman", serif`;
+  ctx.fillStyle = meta.mark;
+  ctx.globalAlpha = style === "minimal" ? 0.55 : 0.68;
+  ctx.fillText("“", pad - 4, pad - 2);
+  ctx.globalAlpha = 1;
+
+  ctx.font = `${bodySize}px ${family}`;
+  ctx.fillStyle = meta.color;
+  let y = pad + markArea;
+  blocks.forEach((block, bi) => {
+    block.forEach((line) => {
+      ctx.fillText(line, pad, y);
+      y += bodyLine;
+    });
+    if (bi < blocks.length - 1) y += 14;
+  });
+
+  const metaTop = pad + markArea + bodyHeight + metaGap;
+  ctx.font = `600 28px ${family}`;
+  ctx.fillStyle = meta.color;
+  const titleText = fitCanvasText(ctx, title || "未命名", W - pad * 2 - 260);
+  ctx.fillText(titleText, pad, metaTop);
+  const titleWidth = ctx.measureText(titleText).width;
+  ctx.font = `21px ${family}`;
+  ctx.fillStyle = meta.muted;
+  const authorText = fitCanvasText(ctx, author || "佚名", W - pad * 2 - titleWidth - 18);
+  ctx.fillText(authorText, pad + titleWidth + 14, metaTop + 5);
+
+  const ruleTop = metaTop + metaHeight + ruleGap;
+  ctx.beginPath();
+  ctx.strokeStyle = meta.rule;
+  ctx.lineWidth = 1.4;
+  if (style === "retro" || style === "ink") ctx.setLineDash([8, 7]);
+  ctx.moveTo(pad, ruleTop);
+  ctx.lineTo(W - pad, ruleTop);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("生成图片失败"))), "image/png");
+  });
+}
+
+function downloadBlob(blob, name) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
 
 function showQuoteCard(text) {
   const book = state.book;
   if (!book) return;
   const chapter = state.chapter?.title || "";
+  const title = book.title || "未命名";
+  const author = book.author || "佚名";
   const paragraphs = String(text)
     .split(/\n+/)
     .map((p) => p.trim())
     .filter(Boolean);
   const lines = paragraphs.length ? paragraphs : [String(text).trim()].filter(Boolean);
-  const plain = `「${lines.join("\n\n")}」\n—— ${book.title}${book.author ? " · " + book.author : ""}${chapter ? "《" + chapter + "》" : ""}`;
+  const plain = `「${lines.join("\n\n")}」\n—— 《${title}》 · ${author}${chapter ? `《${chapter}》` : ""}`;
   const esc = escapeHtml;
   const layer = document.createElement("div");
   layer.className = "quote-layer";
   layer.innerHTML = `<div class="quote-scrim"></div>
     <div class="quote-wrap" role="dialog" aria-label="引用卡片">
       <div class="quote-toolbar">
-        <div><b>引用卡片</b><small>可直接粘贴到笔记、文档或社交平台</small></div>
+        <div><b>引用卡片</b><small>选一种样式，复制为图片后可直接粘贴到聊天或文档</small></div>
         <button class="icon-btn" data-qclose="1" aria-label="关闭">${icon("close")}</button>
       </div>
       <div class="quote-stage">
-        <div class="quote-card qt-paper" id="quoteCard">
+        <div class="quote-card qs-retro" id="quoteCard" data-qstyle="retro">
           <div class="qc-mark">“</div>
           <div class="qc-text">${lines.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
-          <div class="qc-meta"><span>${esc(book.title)}</span>${book.author ? `<em>${esc(book.author)}</em>` : ""}</div>
+          <div class="qc-meta"><span>${esc(title)}</span><em>${esc(author)}</em>${chapter ? `<small>${esc(chapter)}</small>` : ""}</div>
           <div class="qc-rule"></div>
-          <div class="qc-brand">墨悦 · MOREAD</div>
         </div>
       </div>
       <div class="quote-controls">
-        <div class="seg quote-themes">
-          <button data-qtheme="paper" class="active">纸质</button>
-          <button data-qtheme="night">夜间</button>
-          <button data-qtheme="eye">护眼</button>
+        <div class="seg quote-styles">
+          <button data-qstyle="neu">新拟态</button>
+          <button data-qstyle="minimal">极简</button>
+          <button data-qstyle="retro" class="active">复古</button>
+          <button data-qstyle="modern">现代</button>
+          <button data-qstyle="ink">墨韵</button>
         </div>
-        <label class="quote-css-pick">卡片样式
-          <select id="quoteCssPick" class="sort-select">
-            <option value="">无附加样式</option>
-            ${state.settings.customCss ? `<option value="__reader" selected>当前阅读器样式</option>` : ""}
-            ${(state.settings.cssLib || [])
-              .map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.name)}</option>`)
-              .join("")}
-          </select>
-        </label>
         <div class="quote-actions">
           <button class="btn" data-qcopy="plain">复制文字</button>
-          <button class="btn primary" data-qcopy="rich">${icon("copy")}复制卡片</button>
+          <button class="btn" data-qcopy="pngfile">保存 PNG</button>
+          <button class="btn primary" data-qcopy="png">${icon("copy")}复制卡片图片</button>
         </div>
       </div>
     </div>`;
   document.body.appendChild(layer);
   const card = layer.querySelector("#quoteCard");
-  const cssPick = layer.querySelector("#quoteCssPick");
-  const applyCss = () => {
-    let style = card.querySelector("style.qc-custom");
-    if (!style) {
-      style = document.createElement("style");
-      style.className = "qc-custom";
-      card.appendChild(style);
-    }
-    const value = cssPick?.value || "";
-    const hit = value && value !== "__reader" ? (state.settings.cssLib || []).find((item) => item.id === value) : null;
-    style.textContent = value === "__reader" ? state.settings.customCss || "" : hit?.css || "";
-  };
-  cssPick?.addEventListener("change", applyCss);
-  applyCss();
-  layer.querySelectorAll("[data-qtheme]").forEach((btn) =>
+  let currentStyle = "retro";
+  layer.querySelectorAll("[data-qstyle]").forEach((btn) =>
     btn.addEventListener("click", () => {
-      layer.querySelectorAll("[data-qtheme]").forEach((b) => b.classList.toggle("active", b === btn));
-      card.className = `quote-card qt-${btn.dataset.qtheme}`;
-      applyCss();
+      layer.querySelectorAll("[data-qstyle]").forEach((b) => b.classList.toggle("active", b === btn));
+      currentStyle = btn.dataset.qstyle;
+      card.className = `quote-card qs-${currentStyle}`;
+      card.dataset.qstyle = currentStyle;
     })
   );
-  const close = () => layer.remove();
+
+  const close = () => {
+    document.removeEventListener("keydown", onKey, true);
+    layer.remove();
+  };
+  const onKey = (e) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      close();
+    }
+  };
+  document.addEventListener("keydown", onKey, true);
   layer.querySelector("[data-qclose]").addEventListener("click", close);
   layer.querySelector(".quote-scrim").addEventListener("click", close);
-  layer.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") close();
-  });
+
+  const makePng = async () => {
+    await document.fonts.ready.catch(() => {});
+    return renderQuotePng({
+      title,
+      author,
+      lines,
+      style: currentStyle,
+      fontFamily: getComputedStyle(card).fontFamily,
+    });
+  };
+  const safeName = `《${title}》引用卡片.png`.replace(/[\\/:*?"<>|]/g, "_").slice(0, 80);
+
   layer.querySelector('[data-qcopy="plain"]').addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(plain);
@@ -1079,31 +1559,61 @@ function showQuoteCard(text) {
       toast("复制失败，请手动选择文字", "err");
     }
   });
-  layer.querySelector('[data-qcopy="rich"]').addEventListener("click", async () => {
-    const html = quoteClipboardHtml(card);
+
+  layer.querySelector('[data-qcopy="pngfile"]').addEventListener("click", async () => {
+    const btn = layer.querySelector('[data-qcopy="pngfile"]');
+    btn.disabled = true;
     try {
-      if (window.ClipboardItem) {
-        await navigator.clipboard.write([
-          new ClipboardItem({
-            "text/html": new Blob([html], { type: "text/html" }),
-            "text/plain": new Blob([plain], { type: "text/plain" }),
-          }),
-        ]);
-      } else {
-        await navigator.clipboard.writeText(plain);
-      }
-      toast("引用卡片已复制（富文本）", "ok", 2000);
-    } catch {
-      try {
-        await navigator.clipboard.writeText(plain);
-        toast("浏览器不允许富文本，已复制文字版", "", 2600);
-      } catch {
-        toast("复制失败，请手动截图保存", "err");
-      }
+      const blob = await makePng();
+      downloadBlob(blob, safeName);
+      toast("PNG 已保存", "ok", 1800);
+    } catch (e) {
+      toast(`生成图片失败：${e?.message || e}`, "err", 3600);
+    } finally {
+      btn.disabled = false;
     }
   });
-  setTimeout(() => card.focus?.(), 30);
+
+  layer.querySelector('[data-qcopy="png"]').addEventListener("click", async () => {
+    const btn = layer.querySelector('[data-qcopy="png"]');
+    const old = btn.innerHTML;
+    btn.disabled = true;
+    btn.textContent = "正在生成…";
+    try {
+      const blob = await makePng();
+      let copied = false;
+      if (navigator.clipboard?.write && window.ClipboardItem) {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          copied = true;
+        } catch (e) {
+          console.warn("clipboard image failed", e);
+        }
+      }
+      if (!copied) {
+        try {
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          await invoke("copy_png_to_clipboard", { png: Array.from(bytes) });
+          copied = true;
+        } catch (e) {
+          console.warn("native clipboard image failed", e);
+        }
+      }
+      if (copied) {
+        toast("卡片图片已复制，可直接粘贴", "ok", 2400);
+      } else {
+        downloadBlob(blob, safeName);
+        toast("系统不允许写入图片剪贴板，已保存 PNG", "", 3800);
+      }
+    } catch (e) {
+      toast(`生成图片失败：${e?.message || e}`, "err", 3600);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = old;
+    }
+  });
 }
+
 
 async function addHighlight(sel, color, note) {
   if (!state.book) return;
@@ -1275,31 +1785,39 @@ function openToc() {
   if (!b) return;
   closeLayers();
   const titles = b.chapterTitles || [];
+  const meta = (b.toc && b.toc.length === titles.length ? b.toc : titles.map((t) => ({ title: t, kind: "chapter" }))).map(
+    (m, i) => ({ ...m, title: m.title || titles[i] || `第 ${i + 1} 节` })
+  );
+  const volCount = meta.filter((m) => m.kind === "volume").length;
   const bookmarks = new Set((b.bookmarks || []).map((x) => x.chapter));
   openLayer(`<div class="scrim"></div>
     <aside class="drawer left" id="tocDrawer">
       <div class="drawer-head">
-        <div><h2>目录</h2><div class="sub">${escapeHtml(b.title)} · ${titles.length} 章</div></div>
+        <div><h2>目录</h2><div class="sub">${escapeHtml(b.title)} · ${titles.length} 节${volCount ? ` · ${volCount} 卷` : ""}</div></div>
         <button class="icon-btn" data-close="1">${icon("close")}</button>
       </div>
-      <div class="drawer-search"><input class="input" id="tocFilter" placeholder="筛选章节" spellcheck="false"></div>
+      <div class="drawer-search"><input class="input" id="tocFilter" placeholder="筛选章节或卷" spellcheck="false"></div>
       <div class="drawer-body"><ol class="toc-list" id="tocList"></ol></div>
     </aside>`);
   const paint = (keyword = "") => {
     const k = keyword.trim().toLowerCase();
-    const list = titles
-      .map((t, i) => ({ t, i }))
-      .filter((x) => !k || x.t.toLowerCase().includes(k));
+    const list = meta
+      .map((m, i) => ({ ...m, i }))
+      .filter((x) => !k || String(x.title).toLowerCase().includes(k));
     const el = document.getElementById("tocList");
     el.innerHTML = list.length
       ? list
-          .map(
-            ({ t, i }) => `<li><button class="toc-item ${i === state.chapterIndex ? "active" : ""} ${bookmarks.has(i) ? "has-bm" : ""}" data-ch="${i}">
-              <span class="toc-no">${String(i + 1).padStart(2, "0")}</span>
-              <span class="toc-title">${escapeHtml(t)}</span>
+          .map(({ title, i, kind, label }) => {
+            const isVol = kind === "volume";
+            return `<li class="${isVol ? "toc-vol-row" : ""}"><button class="toc-item ${isVol ? "volume" : ""} ${
+              i === state.chapterIndex ? "active" : ""
+            } ${bookmarks.has(i) ? "has-bm" : ""}" data-ch="${i}">
+              <span class="toc-no">${isVol ? "卷" : String(i + 1).padStart(2, "0")}</span>
+              <span class="toc-title">${escapeHtml(title)}</span>
+              ${label && label !== title && !isVol ? `<span class="toc-label">${escapeHtml(label)}</span>` : ""}
               <i class="toc-mark"></i>
-            </button></li>`
-          )
+            </button></li>`;
+          })
           .join("")
       : `<div class="note-empty">没有匹配的章节</div>`;
     el.querySelectorAll("[data-ch]").forEach((btn) =>
@@ -1507,6 +2025,7 @@ function openType() {
           <div class="seg" id="modeSeg">
             <button data-mode="scroll" class="${s.pageMode === "scroll" ? "active" : ""}">滚动</button>
             <button data-mode="paged" class="${s.pageMode === "paged" ? "active" : ""}">翻页</button>
+            <button data-mode="memorial" class="${s.pageMode === "memorial" ? "active" : ""}">奏折</button>
           </div>
         </div>
         <div class="type-block">
@@ -1787,11 +2306,12 @@ function openQuick() {
         <div class="quick-row"><span>页边距</span><input type="range" data-q="margin" min="16" max="140" step="2" value="${s.margin}"><b>${s.margin}</b></div>
         <div class="quick-row"><span>亮度</span><input type="range" data-q="brightness" min="55" max="115" step="1" value="${s.brightness ?? 100}"><b>${s.brightness ?? 100}%</b></div>
         <div class="quick-row"><span>蓝光</span><input type="range" data-q="blueLight" min="0" max="65" step="1" value="${s.blueLight || 0}"><b>${s.blueLight || 0}%</b></div>
-        <div class="quick-group quick-inline">
+        <div class="quick-group">
           <label>翻页</label>
-          <div class="seg quick-seg" id="qMode">
+          <div class="seg quick-seg quick-seg-wide" id="qMode">
             <button data-qmode="scroll" class="${s.pageMode === "scroll" ? "active" : ""}">滚动</button>
             <button data-qmode="paged" class="${s.pageMode === "paged" ? "active" : ""}">翻页</button>
+            <button data-qmode="memorial" class="${s.pageMode === "memorial" ? "active" : ""}">奏折</button>
           </div>
         </div>
         <div class="quick-group quick-inline">
@@ -1823,6 +2343,7 @@ function openQuick() {
         <div class="quick-actions">
           <button class="btn sm" id="qFormatDefault">存为格式默认</button>
           <button class="btn sm" id="qResetBook">重置本书</button>
+          <button class="btn sm" id="qDocs">文档</button>
           <button class="btn sm primary" id="qMore">完整排版</button>
         </div>
       </div>
@@ -1856,7 +2377,11 @@ function openQuick() {
     btn.addEventListener("click", () => {
       document.querySelectorAll("#qMode [data-qmode]").forEach((b) => b.classList.toggle("active", b === btn));
       persistReading({ pageMode: btn.dataset.qmode });
-      applyReaderMode({ ...readerCfg(), pageMode: btn.dataset.qmode });
+      try {
+        applyReaderMode({ ...readerCfg(), pageMode: btn.dataset.qmode });
+      } catch (e) {
+        toast(`切换排版失败：${e?.message || e}`, "err", 4200);
+      }
     })
   );
   document.querySelectorAll("#qCols [data-qcols]").forEach((btn) =>
@@ -1908,6 +2433,7 @@ function openQuick() {
     closeLayers();
     openType();
   });
+  document.getElementById("qDocs")?.addEventListener("click", () => openDocs());
   document.querySelector(".quick-sheet [data-close]")?.addEventListener("click", () => closeLayers());
 }
 

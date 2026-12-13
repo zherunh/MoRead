@@ -1,4 +1,4 @@
-use crate::model::{now_ms, Book, BookContent, BookReading, Chapter, Progress};
+use crate::model::{now_ms, Book, BookContent, BookReading, Chapter, ChapterMeta, Progress};
 use quick_xml::events::Event;
 use quick_xml::Reader;
 use regex::Regex;
@@ -791,7 +791,21 @@ fn parse_epub(path: &Path, id: &str, book_dir: &Path) -> Result<(String, String,
 /* ----------------------------------- TXT ---------------------------------- */
 
 fn chapter_re() -> Regex {
-    Regex::new(r"(?i)^(第\s*[0-9一二三四五六七八九十百千万零两〇]{1,10}\s*[章节回卷集部篇话幕]([^\n]{0,40})?|chapter\s+[0-9ivxlc]+|序章|楔子|引子|前言|序言|后记|尾声|终章|番外|外传|感言|作者的话|写在|完本感言|目录|目\s*录|contents)").unwrap()
+    Regex::new(
+        r"(?ix)^
+        (?:
+            第\s*[0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,12}\s*[章节回卷集部篇话幕](?:[^\n]{0,40})?
+          | 卷\s*(?:之\s*)?[0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,10}(?:[^\n]{0,30})?
+          | (?:上|中|下)(?:卷|部|篇)(?:[^\n]{0,30})?
+          | volume\s+[0-9ivxlc]+(?:[^\n]{0,40})?
+          | book\s+[0-9ivxlc]+(?:[^\n]{0,40})?
+          | chapter\s+[0-9ivxlc]+(?:[^\n]{0,40})?
+          | 序章|楔子|引子|前言|序言|后记|尾声|终章|番外|外传|感言|作者的话|写在|完本感言|附录|后跋|跋
+          | 目录|目\s*录|contents
+          | 序
+        )",
+    )
+    .unwrap()
 }
 
 /// 一行是否像“标题”：短、不带句读、不是正文句子。
@@ -800,37 +814,70 @@ pub fn kind_of(line: &str) -> &'static str {
 }
 
 fn heading_kind(line: &str) -> Option<&'static str> {
-    let t = line.trim();
-    if t.is_empty() || t.chars().count() > 48 {
+    let mut t = line.trim();
+    // 常见包裹：`【第一章】`、`（一）`、`正文 第一章`
+    t = t.trim_start_matches(['【', '〔', '［', '[', '（', '(']).trim();
+    if let Some(rest) = t.strip_prefix("正文") {
+        let rest = rest.trim_start_matches([' ', '　', '·', '、', ':', '：']);
+        if !rest.is_empty() {
+            t = rest;
+        }
+    }
+    let bare = t.trim_end_matches(['】', '〕', '］', ']', '）', ')']).trim();
+    if bare.is_empty() || bare.chars().count() > 60 {
         return None;
     }
-    if t.ends_with('。') || t.ends_with('，') || t.ends_with('；') || t.ends_with('！') || t.ends_with('？') {
+    if bare.ends_with('。')
+        || bare.ends_with('，')
+        || bare.ends_with('；')
+        || bare.ends_with('！')
+        || bare.ends_with('？')
+        || bare.ends_with('、')
+        || bare.ends_with('：')
+    {
         return None;
     }
-    if t.contains('。') {
+    if bare.contains('。') || bare.contains('“') || bare.contains('”') {
         return None;
     }
     let re = chapter_re();
-    let Some(cap) = re.captures(t) else {
+    let Some(cap) = re.captures(bare) else {
         return None;
     };
-    let full = cap.get(0).map(|m| m.as_str()).unwrap_or(t);
-    if full.starts_with("第") && (full.contains('卷') || full.contains('集') || full.contains('部') || full.contains('篇')) {
+    let full = cap.get(0).map(|m| m.as_str()).unwrap_or(bare);
+    let lower = full.to_ascii_lowercase();
+    let is_volume = (full.starts_with("第")
+        && (full.contains('卷') || full.contains('集') || full.contains('部') || full.contains('篇')))
+        || full.starts_with('卷')
+        || full.starts_with("上卷")
+        || full.starts_with("中卷")
+        || full.starts_with("下卷")
+        || full.starts_with("上部")
+        || full.starts_with("中部")
+        || full.starts_with("下部")
+        || lower.starts_with("volume")
+        || lower.starts_with("book ");
+    if is_volume {
         return Some("volume");
     }
-    if t.starts_with("目录") || t.starts_with("目 录") || t.eq_ignore_ascii_case("contents") {
+    if bare.starts_with("目录") || bare.starts_with("目 录") || bare.eq_ignore_ascii_case("contents") {
         return Some("toc");
     }
-    if t.contains("感言") {
+    if bare.contains("感言") || bare.contains("后记") || bare.contains("尾声") || bare.contains("终章")
+        || bare.contains("附录") || bare.contains("跋")
+    {
         return Some("back");
     }
-    if t.contains("后记") || t.contains("尾声") || t.contains("终章") {
+    if bare.contains("番外") || bare.contains("外传") {
         return Some("back");
     }
-    if t.contains("番外") || t.contains("外传") {
-        return Some("back");
-    }
-    if t.contains("序章") || t.contains("楔子") || t.contains("引子") || t.contains("前言") || t.contains("序言") {
+    if bare.contains("序章")
+        || bare.contains("楔子")
+        || bare.contains("引子")
+        || bare.contains("前言")
+        || bare.contains("序言")
+        || bare == "序"
+    {
         return Some("front");
     }
     Some("chapter")
@@ -880,20 +927,51 @@ fn short_num(n: usize) -> String {
 
 /// 从标题里抠出“第几章 / 第几卷 / 第几节”这类抬头；抠不到就按序号补。
 pub fn label_of(title: &str, ordinal: usize, kind: &str) -> String {
-    let t = title.trim();
-    if let Some(cap) = Regex::new(r"第\s*([0-9一二三四五六七八九十百千万零两〇]{1,10})\s*([章节回卷集部篇话幕])")
-        .unwrap()
-        .captures(t)
+    let t = title
+        .trim()
+        .trim_start_matches(['【', '〔', '［', '[', '（', '('])
+        .trim()
+        .trim_end_matches(['】', '〕', '］', ']', '）', ')']);
+    if let Some(cap) = Regex::new(
+        r"第\s*([0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,12})\s*([章节回卷集部篇话幕])",
+    )
+    .unwrap()
+    .captures(t)
     {
         return format!("第{}{}", &cap[1], &cap[2]);
     }
+    if let Some(cap) = Regex::new(
+        r"(?i)^(?:卷\s*之?\s*([0-9零〇一二三四五六七八九十百千万两廿卅]{1,10})|volume\s+([0-9ivxlc]+))",
+    )
+    .unwrap()
+    .captures(t)
+    {
+        let n = cap.get(1).or_else(|| cap.get(2)).map(|m| m.as_str()).unwrap_or("");
+        let kind_cn = if t.to_ascii_lowercase().starts_with("volume") { "卷" } else { "" };
+        return format!("{kind_cn}{n}");
+    }
+    if t.starts_with("上部") || t.starts_with("上卷") {
+        return "上部".into();
+    }
+    if t.starts_with("中部") || t.starts_with("中卷") {
+        return "中部".into();
+    }
+    if t.starts_with("下部") || t.starts_with("下卷") {
+        return "下部".into();
+    }
     if let Some(cap) = Regex::new(r"(?i)chapter\s+([0-9ivxlc]+)").unwrap().captures(t) {
         return format!("CHAPTER {}", cap[1].to_uppercase());
+    }
+    if let Some(cap) = Regex::new(r"(?i)book\s+([0-9ivxlc]+)").unwrap().captures(t) {
+        return format!("BOOK {}", cap[1].to_uppercase());
     }
     for (kw, label) in [
         ("完本感言", "完本感言"),
         ("感言", "感言"),
         ("后记", "后记"),
+        ("后跋", "后跋"),
+        ("附录", "附录"),
+        ("跋", "跋"),
         ("尾声", "尾声"),
         ("终章", "终章"),
         ("番外", "番外"),
@@ -904,8 +982,9 @@ pub fn label_of(title: &str, ordinal: usize, kind: &str) -> String {
         ("前言", "前言"),
         ("序言", "序言"),
         ("目录", "目录"),
+        ("序", "序"),
     ] {
-        if t.contains(kw) {
+        if t.contains(kw) || t == kw {
             return label.to_string();
         }
     }
@@ -960,11 +1039,22 @@ pub fn label_chapters(chapters: &mut [Chapter]) {
 /// 一旦同一个“第 X 章 / 第 X 卷”或同名标题第二次出现，就从这里切回正文。
 fn heading_key(line: &str) -> Option<String> {
     let t = line.trim();
-    if let Some(cap) = Regex::new(r"第\s*([0-9一二三四五六七八九十百千万零两〇]{1,10})\s*([章节回卷集部篇话幕])")
-        .unwrap()
-        .captures(t)
+    if let Some(cap) = Regex::new(
+        r"第\s*([0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,12})\s*([章节回卷集部篇话幕])",
+    )
+    .unwrap()
+    .captures(t)
     {
         return Some(format!("第{}{}", &cap[1], &cap[2]));
+    }
+    if let Some(cap) = Regex::new(
+        r"(?i)^(?:卷\s*之?\s*([0-9零〇一二三四五六七八九十百千万两廿卅]{1,10})|volume\s+([0-9ivxlc]+))",
+    )
+    .unwrap()
+    .captures(t)
+    {
+        let n = cap.get(1).or_else(|| cap.get(2)).map(|m| m.as_str()).unwrap_or("");
+        return Some(format!("卷{n}"));
     }
     if let Some(cap) = Regex::new(r"(?i)chapter\s+([0-9ivxlc]+)").unwrap().captures(t) {
         return Some(format!("CHAPTER{}", cap[1].to_uppercase()));
@@ -1075,6 +1165,15 @@ fn split_txt(text: &str, fallback_title: &str) -> Vec<Chapter> {
             flush(&cur_title, &mut cur_lines, &mut chapters, &cur_volume);
             if kind == "volume" {
                 cur_volume = t.to_string();
+                // 卷本身也作为一条目录项存在，目录里才能看出分卷结构。
+                chapters.push(Chapter {
+                    title: cur_volume.clone(),
+                    html: "<p class=\"vol-blank\">　</p>".to_string(),
+                    label: String::new(),
+                    kind: "volume".into(),
+                    no: 0,
+                    volume: cur_volume.clone(),
+                });
                 cur_title.clear();
             } else {
                 cur_title = t.to_string();
@@ -1132,7 +1231,7 @@ fn split_txt(text: &str, fallback_title: &str) -> Vec<Chapter> {
                 label: String::new(),
                 kind: String::new(),
                 no: 0,
-            volume: String::new(),
+                volume: String::new(),
             });
             n += 1;
         }
@@ -1152,6 +1251,32 @@ fn split_txt(text: &str, fallback_title: &str) -> Vec<Chapter> {
         });
     }
     out
+}
+
+/// 导入前的分章预览：只返回目录，不写盘，供设置页检查正则是否误判。
+pub fn preview_txt(path: &Path) -> Result<Vec<ChapterMeta>, String> {
+    let bytes = fs::read(path).map_err(|e| format!("读取失败：{e}"))?;
+    if bytes.len() > 80 * 1024 * 1024 {
+        return Err("TXT 超过 80 MB，建议先拆分".into());
+    }
+    let text = decode_bytes(&bytes);
+    let fallback = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "未命名".into());
+    let mut chapters = split_txt(&text, &fallback);
+    label_chapters(&mut chapters);
+    Ok(chapters
+        .into_iter()
+        .enumerate()
+        .map(|(i, ch)| ChapterMeta {
+            title: ch.title,
+            kind: if ch.kind.is_empty() { "chapter".into() } else { ch.kind },
+            no: if ch.no > 0 { ch.no } else { i + 1 },
+            volume: ch.volume,
+            label: ch.label,
+        })
+        .collect())
 }
 
 /* ---------------------------------- FB2 ---------------------------------- */
@@ -1777,6 +1902,7 @@ pub fn import_book(path: &Path, data_dir: &Path) -> Result<Book, String> {
         reading_initialized: false,
         source_mtime,
         source_size,
+        toc: Vec::new(),
     };
     let content = BookContent {
         chapters: chapters.clone(),

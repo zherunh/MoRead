@@ -68,6 +68,16 @@ P.window = '<rect x="3.2" y="4.6" width="13" height="10.4" rx="1.8"/><path d="M8
 P.lock = '<rect x="4.8" y="10.4" width="14.4" height="9.4" rx="2.2"/><path d="M8.4 10.4V7.6a3.6 3.6 0 0 1 7.2 0v2.8"/><path d="M12 14.2v2.2"/>';
 P.refresh = '<path d="M20 11a8 8 0 1 0-1.6 5.6"/><path d="M20 4.6V11h-6.2"/>';
 P.tomato = '<path d="M12 8.4c3.6-2.4 8 .2 8 4.6 0 4.3-3.6 7.4-8 7.4s-8-3.1-8-7.4c0-4.4 4.4-7 8-4.6Z"/><path d="M12 8.4c0-2 1-3.4 2.8-4.2M12 8.4c0-2-1-3.4-2.8-4.2"/>';
+P.plug =
+  '<path d="M9 3.2v4.2M15 3.2v4.2"/><path d="M6.2 7.4h11.6v3.8a5.8 5.8 0 0 1-11.6 0V7.4Z"/><path d="M12 17v3.8"/>';
+P.watch =
+  '<rect x="7" y="6" width="10" height="12" rx="3"/><path d="M9.2 6V3.2h5.6V6M9.2 18v2.8h5.6V18M12 9.6v3l2 1.1"/>';
+P.sparkle =
+  '<path d="M12 3.2 13.8 8.4 19 10.2l-5.2 1.8L12 17.2l-1.8-5.2L5 10.2l5.2-1.8L12 3.2Z"/><path d="m18.8 15 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/>';
+P.notebook =
+  '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 3.5v17M12 8h4M12 12h4M12 16h2.5"/>';
+P.doc =
+  '<path d="M6 3.5h8l4 4v13H6v-17Z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/>';
 
 export const icon = (name, cls = "") =>
   `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${name}"></use></svg>`;

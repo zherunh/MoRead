@@ -350,6 +350,11 @@ pub fn run() {
             let _ = crate::commands::ensure_mini_window(app.handle());
             let _ = apply_boss_key(app.handle(), &settings.boss_key);
             build_tray(app)?;
+            if !settings.tray_enabled {
+                if let Some(tray) = app.handle().tray_by_id("moread-tray") {
+                    let _ = tray.set_visible(false);
+                }
+            }
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -361,13 +366,12 @@ pub fn run() {
                     return;
                 }
                 persist_window(app);
-                let close_to_tray = app
-                    .state::<AppState>()
-                    .settings
-                    .lock()
-                    .unwrap()
-                    .close_to_tray;
-                if close_to_tray {
+                let (tray_enabled, close_to_tray) = {
+                    let st = app.state::<AppState>();
+                    let s = st.settings.lock().unwrap();
+                    (s.tray_enabled, s.close_to_tray)
+                };
+                if tray_enabled && close_to_tray {
                     api.prevent_close();
                     let _ = window.hide();
                 }
@@ -399,6 +403,7 @@ pub fn run() {
             commands::remove_font,
             commands::pick_files,
             commands::import_paths,
+            commands::startup_files,
             commands::remove_book,
             commands::open_book,
             commands::get_chapter,
@@ -418,6 +423,7 @@ pub fn run() {
             commands::update_book_meta,
             commands::choose_folder,
             commands::choose_file,
+            commands::preview_txt,
             commands::storage_info,
             commands::clear_cache,
             commands::move_data_dir,
@@ -458,7 +464,13 @@ pub fn run() {
             commands::mini_drag,
             commands::reader_unlock,
             commands::reader_lock_set,
-            commands::reader_lock_verify
+            commands::reader_lock_verify,
+            commands::http_request,
+            commands::ai_config_get,
+            commands::ai_config_set,
+            commands::open_external,
+            commands::tray_set_enabled,
+            commands::copy_png_to_clipboard
         ]);
 
     builder

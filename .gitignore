@@ -10,10 +10,6 @@ MoRead/MoReadData/
 MoRead/moread.portable
 MoRead/*.log
 
-# Local-only distribution files
-/INSTALL-NOTICE.md
-/mrd.iss
-
 # Dependencies and editor files
 node_modules/
 .vscode/

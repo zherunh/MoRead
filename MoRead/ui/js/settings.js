@@ -7,11 +7,14 @@ import {
   lastReadBook,
   newCssId,
   normalizeCssLibrary,
+  readerCfg,
   saveSettings,
   state,
   DEFAULTS,
 } from "./store.js";
 import { confirmDialog, escapeHtml, modal, promptDialog, toast } from "./ui.js";
+import { applyReaderMode } from "./reader.js";
+import { openDocs } from "./docs.js";
 
 const THEMES = [
   ["paper", "纸质", "PAPER", "温热纸感 · 衬线正文"],
@@ -137,7 +140,7 @@ export function renderSettings(container) {
       </section>
 
       <section class="panel">
-        <div class="panel-head"><h2>CSS 库</h2><p>导入多份样式，阅读器和分享卡片随用随切。</p></div>
+        <div class="panel-head"><h2>CSS 库</h2><p>导入多份样式，阅读器随用随切；引用卡另有五套内置样式。</p></div>
         <div class="css-lib-head">
           <button class="btn sm primary" id="cssImportBtn">${icon("upload")}导入 CSS</button>
           <button class="btn sm" id="cssGuide">${icon("info")}书写规范</button>
@@ -175,6 +178,7 @@ export function renderSettings(container) {
           <div class="seg" id="setMode">
             <button data-mode="scroll" class="${s.pageMode === "scroll" ? "active" : ""}">滚动</button>
             <button data-mode="paged" class="${s.pageMode === "paged" ? "active" : ""}">翻页</button>
+            <button data-mode="memorial" class="${s.pageMode === "memorial" ? "active" : ""}">奏折</button>
           </div>
         </div>
         <div class="row">
@@ -328,8 +332,12 @@ export function renderSettings(container) {
           </select>
         </div>
         <div class="row">
-          <div><div class="row-label">关闭时收进托盘</div><div class="row-sub">点右上角关闭不退出，托盘可恢复</div></div>
-          <button class="switch ${s.closeToTray ? "on" : ""}" id="swTray"></button>
+          <div><div class="row-label">启用系统托盘</div><div class="row-sub">在任务栏托盘显示图标，方便恢复窗口；关闭后不再后台驻留</div></div>
+          <button class="switch ${s.trayEnabled !== false ? "on" : ""}" id="swTrayEnabled"></button>
+        </div>
+        <div class="row ${s.trayEnabled === false ? "row-muted" : ""}" id="trayCloseRow">
+          <div><div class="row-label">关闭时后台运行</div><div class="row-sub">默认点关闭直接退出；开启后驻留托盘，继续阅读计时与同步</div></div>
+          <button class="switch ${s.closeToTray ? "on" : ""}" id="swTray" ${s.trayEnabled === false ? "disabled" : ""}></button>
         </div>
         <div class="row">
           <div><div class="row-label">失焦自动隐藏</div><div class="row-sub">切到别的窗口时自动藏起墨悦</div></div>
@@ -489,6 +497,10 @@ export function renderSettings(container) {
           <div class="offline-list" id="offlineList"><span class="faint">正在读取…</span></div>
         </div>
         <div class="row">
+          <div><div class="row-label">TXT 分章预览</div><div class="row-sub">导入前先看看章节与卷识别得对不对</div></div>
+          <button class="btn sm" id="previewTxt">${icon("doc")}选择 TXT 预览</button>
+        </div>
+        <div class="row">
           <div><div class="row-label">设置备份</div><div class="row-sub">导出 / 导入 JSON，换电脑或重装后恢复</div></div>
           <div class="size-chips">
             <button class="btn sm" id="exportSettings">导出 JSON</button>
@@ -496,24 +508,32 @@ export function renderSettings(container) {
           </div>
         </div>
         <div class="row">
-          <div><div class="row-label">版本</div><div class="row-sub">MoRead ${escapeHtml(state.version || "0.1.18")} · Rust + Tauri · WebView2</div></div>
-          <span class="faint" style="font-size:10px">本地优先</span>
+          <div><div class="row-label">版本</div><div class="row-sub">MoRead 0.17Beta · Rust + Tauri · WebView2</div></div>
+          <button class="btn sm" data-docs="1">${icon("external")}访问文档</button>
         </div>
       </section>
 
-      <section class="panel">
-        <div class="panel-head"><h2>关于墨悦</h2><p>一个不打扰的阅读器。</p></div>
+      <section class="panel" id="aboutPanel">
+        <div class="panel-head st-ph"><div><h2>关于墨悦</h2><p>一个不打扰的阅读器。</p></div><button class="btn sm" data-docs="1">${icon("doc")}文档库</button></div>
         <p class="lede" style="font-family:var(--font-serif);font-size:13px;line-height:2">
           「闭门即是深山，读书随处净土。」<br>
           墨悦不推送、不联网、不要求登录。它只做一件事：把一本书，安静地摊开在你面前。
         </p>
         <div class="about-row"><span>EPUB / TXT / Markdown / FB2 / HTML</span><span>本地解析</span></div>
         <div class="about-row"><span>三套主题 · 日间/夜间/护眼 · 本地字体</span><span>离线优先</span></div>
-        <div class="about-row"><span>托盘 · 老板键 · 小窗 · WebDAV</span><span>为打工人</span></div>
-        <div class="about-row"><span>单双栏 · 横竖排 · 简繁 · 高对比</span><span>0.1.18</span></div>
+        <div class="about-row"><span>AI 问答 · 划词提问 · 摘录整理</span><span>0.17Beta</span></div>
+        <div class="about-row"><span>单双栏 · 横竖排 · 奏折 · 简繁 · 高对比</span><span>本地优先</span></div>
+        <div class="about-row"><span>文档 · 快速上手 / CSS 样式</span><button class="btn sm ghost" data-docs="1">访问文档</button></div>
       </section>
     </div>
   </section>`;
+
+  container.querySelectorAll("[data-docs]").forEach((btn) =>
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      openDocs();
+    })
+  );
 
   const refresh = () => {
     applyAppearance();
@@ -673,9 +693,14 @@ export function renderSettings(container) {
         <p><b>4. 图片与字体</b>用 https 外链或应用内资源；不要写本地绝对路径。</p>
         <p><b>5. 一行一条规则</b>，每条规则后用换行分隔；支持标准 CSS3，不支持预处理器语法。</p>
         <p><b>6. 竖排模式</b>下用 <code>.reader[data-writing="vertical"] .chapter-body</code> 限定，避免影响横排。</p>
-        <p style="color:var(--faint)">完整示例与变量表见项目内 <code>docs/CUSTOM-CSS.md</code>。</p>
+        <p style="color:var(--faint)">完整示例与变量表已迁到仓库文档库：<code>docs/guide/custom-css.md</code>。</p>
       </div>`,
-      actions: [{ label: "知道了", value: null, kind: "primary" }],
+      actions: [
+        { label: "取消", value: null },
+        { label: "访问文档库", value: "docs", kind: "primary" },
+      ],
+    }).then((v) => {
+      if (v === "docs") openDocs();
     });
   });
 
@@ -685,10 +710,7 @@ export function renderSettings(container) {
       document.querySelectorAll("#setMode [data-mode]").forEach((b) => b.classList.toggle("active", b === btn));
       const reader = document.getElementById("reader");
       if (reader) {
-        reader.dataset.mode = state.settings.pageMode;
-        if (state.settings.pageMode === "paged") {
-          document.getElementById("chapter")?.style.setProperty("transform", "translateX(0)");
-        }
+        applyReaderMode({ ...readerCfg(), pageMode: btn.dataset.mode });
       }
       saveSettings();
     })
@@ -831,7 +853,24 @@ export function renderSettings(container) {
     saveSettings();
   });
 
+  document.getElementById("swTrayEnabled").addEventListener("click", async (e) => {
+    const enabled = !(state.settings.trayEnabled !== false);
+    state.settings.trayEnabled = enabled;
+    e.currentTarget.classList.toggle("on", enabled);
+    const closeSwitch = document.getElementById("swTray");
+    if (closeSwitch) closeSwitch.disabled = !enabled;
+    document.getElementById("trayCloseRow")?.classList.toggle("row-muted", !enabled);
+    saveSettings();
+    try {
+      await invoke("tray_set_enabled", { enabled });
+      toast(enabled ? "系统托盘已启用" : "系统托盘已关闭，关闭窗口将直接退出", "ok", 2600);
+    } catch (err) {
+      toast(`托盘设置失败：${String(err)}`, "err", 3600);
+    }
+  });
+
   document.getElementById("swTray").addEventListener("click", (e) => {
+    if (!state.settings.trayEnabled) return;
     state.settings.closeToTray = !state.settings.closeToTray;
     e.currentTarget.classList.toggle("on", state.settings.closeToTray);
     saveSettings();
@@ -942,6 +981,37 @@ export function renderSettings(container) {
     const el = document.getElementById("downloadPath");
     if (el) el.textContent = dir;
     toast("下载位置已更新", "ok");
+  });
+
+  document.getElementById("previewTxt")?.addEventListener("click", async () => {
+    try {
+      const path = await invoke("choose_file", { title: "选择 TXT 预览分章" });
+      if (!path) return;
+      const list = await invoke("preview_txt", { path });
+      const vols = list.filter((x) => x.kind === "volume").length;
+      modal({
+        title: "TXT 分章预览",
+        body: `<div style="margin-top:10px;font-size:11px;color:var(--faint)">识别到 <b style="color:var(--ink)">${
+          list.length
+        }</b> 节${vols ? `，其中 <b style="color:var(--ink)">${vols}</b> 卷` : "，没有识别到卷"}。只列出前 120 条，实际导入会完整分章。</div>
+        <div class="toc-list" style="max-height:52vh;overflow:auto;margin-top:10px">
+          ${list
+            .slice(0, 120)
+            .map(
+              (x, i) =>
+                `<div class="toc-item ${x.kind === "volume" ? "volume" : ""}" style="cursor:default"><span class="toc-no">${
+                  x.kind === "volume" ? "卷" : String(i + 1).padStart(2, "0")
+                }</span><span class="toc-title">${escapeHtml(x.title)}</span>${
+                  x.label && x.label !== x.title ? `<span class="toc-label">${escapeHtml(x.label)}</span>` : ""
+                }</div>`
+            )
+            .join("")}
+        </div>`,
+        actions: [{ label: "知道了", value: null, kind: "primary" }],
+      });
+    } catch (e) {
+      toast(`分章预览失败：${String(e)}`, "err", 4200);
+    }
   });
 
   document.getElementById("exportSettings")?.addEventListener("click", async () => {

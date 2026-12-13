@@ -1,6 +1,6 @@
-# 点阵纸 · `guanmei:dot-grid`
+# 点阵纸 · 可粘贴 CSS
 
-> 来自「官美」插件 · 源文件 `MoRead/src/builtin_plugins/guanmei/css/dot-grid.css`
+> 0.17Beta 起不再内置插件。本页是一份独立样式，可粘贴到「设置 → 阅读 → CSS 库」使用。
 
 米灰底、细点阵。点距 22px，点很小，远看像纸的纹理，近看才有格。
 

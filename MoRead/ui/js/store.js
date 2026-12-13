@@ -39,7 +39,8 @@ export const DEFAULTS = {
   cacheLimitMb: 512,
   fontDir: "",
   bossKey: "Alt+`",
-  closeToTray: true,
+  trayEnabled: true,
+  closeToTray: false,
   autoHideOnBlur: false,
   showHeader: true,
   sidebarCollapsed: false,
@@ -104,6 +105,9 @@ export const state = {
   shelfCategory: "",
   shelfTag: "",
   quickOpen: false,
+  lastSelection: "",
+  lastStatsPercent: 0,
+  sessionCounted: false,
 };
 
 export function hashString(str = "") {
@@ -352,9 +356,9 @@ export function applyReaderStyle(reader) {
   reader.classList.toggle("read-dark-bg", isDarkColor(s.readBg));
   reader.dataset.readMode = s.themeMode || "day";
   document.documentElement.dataset.readerMode = s.themeMode || "day";
-  reader.dataset.writing = s.writingMode || "horizontal";
+  reader.dataset.writing = reader.dataset.mode === "memorial" ? "horizontal" : s.writingMode || "horizontal";
   reader.dataset.titleAlign = s.titleAlign === "left" ? "left" : "center";
-  reader.dataset.columns = String(s.columns || 1);
+  reader.dataset.columns = reader.dataset.mode === "memorial" ? "1" : String(s.columns || 1);
   reader.dataset.direction = s.direction || "ltr";
   reader.dataset.wordBreak = s.wordBreak || "normal";
   reader.style.setProperty("--word-break", s.wordBreak === "break-all" ? "break-all" : s.wordBreak === "keep-all" ? "keep-all" : "normal");

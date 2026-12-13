@@ -96,6 +96,17 @@ impl Default for BookReading {
     }
 }
 
+/// 目录条目：只随 `open_book` 返回，不写进 library.json，避免书库文件膨胀。
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ChapterMeta {
+    pub title: String,
+    pub kind: String,
+    pub no: usize,
+    pub volume: String,
+    pub label: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Book {
@@ -123,6 +134,9 @@ pub struct Book {
     /// 导入时源文件的修改时间（毫秒）：用来判断外部（例如番茄书库更新）有没有改动过
     pub source_mtime: i64,
     pub source_size: u64,
+    /// 运行时目录信息，不持久化
+    #[serde(skip)]
+    pub toc: Vec<ChapterMeta>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -194,6 +208,10 @@ pub struct CssPreset {
     pub css: String,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -236,6 +254,10 @@ pub struct Settings {
     pub cache_limit_mb: u32,
     pub font_dir: String,
     pub boss_key: String,
+    /// 是否创建并显示系统托盘图标
+    #[serde(default = "default_true")]
+    pub tray_enabled: bool,
+    /// 点击关闭时是否驻留托盘、继续后台运行
     pub close_to_tray: bool,
     pub auto_hide_on_blur: bool,
     pub show_header: bool,
@@ -305,7 +327,8 @@ impl Default for Settings {
             cache_limit_mb: 512,
             font_dir: String::new(),
             boss_key: "Alt+`".into(),
-            close_to_tray: true,
+            tray_enabled: true,
+            close_to_tray: false,
             auto_hide_on_blur: false,
             show_header: true,
             dav_url: String::new(),
@@ -331,10 +354,25 @@ impl Default for Settings {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
+pub struct BookStat {
+    pub seconds: u64,
+    pub sessions: u32,
+    pub words: u64,
+    pub last_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Stats {
     pub days: HashMap<String, u64>,
     /// 每天 12 个时段的阅读秒数（每格 2 小时）
     pub slots: HashMap<String, Vec<u64>>,
+    /// 每天的阅读次数（一次连续阅读算一次）
+    pub sessions: HashMap<String, u32>,
+    /// 每天读过的字数（按进度增量 × 全书字数估算）
+    pub words: HashMap<String, u64>,
+    /// 每本书累计的阅读秒数、次数与字数
+    pub books: HashMap<String, BookStat>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

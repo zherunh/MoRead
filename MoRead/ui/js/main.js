@@ -3,6 +3,9 @@ import { bus, go } from "./bus.js";
 import { mountSprite } from "./icons.js";
 import { importFiles } from "./library.js";
 import { renderLibrary, refreshBtndShelf, btndProgressUpdate } from "./library.js";
+import { renderNotes } from "./notes.js";
+import { renderAi } from "./ai.js";
+import { renderExcerpts } from "./excerpts.js";
 import { openPalette } from "./palette.js";
 import {
   closeReader,
@@ -30,14 +33,17 @@ import { closeLayers, toast } from "./ui.js";
 const NAV = [
   ["library", "书架", "books"],
   ["reader", "阅读", "book"],
+  ["notes", "笔记", "note"],
+  ["excerpts", "摘录", "quote"],
   ["stats", "统计", "chart"],
   ["sync", "同步", "sync"],
+  ["ai", "AI 问答", "sparkle"],
   ["settings", "设置", "gear"],
 ];
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const APP_VERSION = "0.1.18";
+const APP_VERSION = "0.17Beta";
 
 function railHtml() {
   const s = state.settings || {};
@@ -89,12 +95,21 @@ function renderView(view) {
   if (view === "library") {
     renderLibrary(main);
     setTitleMeta("本地书库");
+  } else if (view === "notes") {
+    renderNotes(main);
+    setTitleMeta("书签与笔记");
+  } else if (view === "excerpts") {
+    renderExcerpts(main);
+    setTitleMeta("摘录整理");
   } else if (view === "stats") {
     renderStats(main);
     setTitleMeta("阅读痕迹");
   } else if (view === "sync") {
     renderSync(main);
     setTitleMeta("云端同步");
+  } else if (view === "ai") {
+    renderAi(main);
+    setTitleMeta("AI 问答");
   } else if (view === "settings") {
     renderSettings(main);
     setTitleMeta("偏好设置");
@@ -218,6 +233,9 @@ function bindShell() {
     renderView(view);
   });
   bus.on("route", ({ view }) => applyNav(view));
+  bus.on("library:refresh", () => {
+    if (state.view === "library") renderLibrary(document.getElementById("main"));
+  });
 
   window.addEventListener("keydown", onGlobalKey, true);
   window.addEventListener("beforeunload", () => {
@@ -291,9 +309,9 @@ function onGlobalKey(e) {
       return;
     }
   }
-  if (mod && ["1", "2", "3", "4", "5"].includes(e.key)) {
+  if (mod && ["1", "2", "3", "4", "5", "6", "7", "8"].includes(e.key)) {
     e.preventDefault();
-    const target = ["library", "reader", "stats", "sync", "settings"][Number(e.key) - 1];
+    const target = ["library", "reader", "notes", "excerpts", "stats", "sync", "ai", "settings"][Number(e.key) - 1];
     navigate(target);
   }
 }
@@ -348,6 +366,13 @@ async function boot() {
           .catch(() => {});
       }, 2600);
     }
+    // 从资源管理器双击电子书启动时，等首屏稳定后再导入，避免拖慢启动。
+    setTimeout(async () => {
+      try {
+        const paths = await invoke("startup_files");
+        if (Array.isArray(paths) && paths.length) await importFiles(paths);
+      } catch {}
+    }, 700);
   } catch (e) {
     bootEl.classList.add("failed");
     bootEl.innerHTML = `<div class="boot-mark" style="opacity:.6">
