@@ -112,10 +112,10 @@ jobs:
         run: |
           set -e
           mkdir -p "${{ matrix.dir }}/.tools"
-          R8_VER=$(curl -fsSL https://maven.google.com/com/android/tools/r8/maven-metadata.xml | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
+          R8_VER="9.6.3"
           echo "R8 version: $R8_VER"
-          curl -fsSL -o "${{ matrix.dir }}/.tools/r8.jar" "https://maven.google.com/com/android/tools/r8/${R8_VER}/r8-${R8_VER}.jar"
-          curl -fsSL -o /tmp/platform-34.zip "https://dl.google.com/android/repository/platform-34_r02.zip"
+          curl -fsSL -o "${{ matrix.dir }}/.tools/r8.jar" "https://dl.google.com/android/maven2/com/android/tools/r8/${R8_VER}/r8-${R8_VER}.jar"
+          curl -fsSL -o /tmp/platform-34.zip "https://dl.google.com/android/repository/platform-34-ext7_r03.zip"
           unzip -q /tmp/platform-34.zip -d "${{ matrix.dir }}/.tools"
           ls -la "${{ matrix.dir }}/.tools"
 
