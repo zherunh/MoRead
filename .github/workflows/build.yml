@@ -36,12 +36,12 @@ jobs:
         with:
           workspaces: MoRead -> target
 
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+      - name: Install Tauri CLI (npm prebuilt)
+        run: npm install -g @tauri-apps/cli@^2
 
       - name: Build MoRead.exe
         working-directory: MoRead
-        run: cargo tauri build --no-bundle
+        run: tauri build --no-bundle
 
       - name: Collect exe
         shell: pwsh
@@ -150,12 +150,12 @@ jobs:
           workspaces: MoRead_MacOS -> target
           key: macos-universal
 
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+      - name: Install Tauri CLI (npm prebuilt)
+        run: npm install -g @tauri-apps/cli@^2
 
       - name: Build .app (universal)
         working-directory: MoRead_MacOS
-        run: cargo tauri build --target universal-apple-darwin --bundles app
+        run: tauri build --target universal-apple-darwin --bundles app
 
       - name: Package DMG & ZIP
         run: |
@@ -214,18 +214,18 @@ jobs:
           workspaces: MoRead_iOS_HD -> target
           key: ios-hd
 
-      - name: Install Tauri CLI
-        run: cargo install tauri-cli --version "^2" --locked
+      - name: Install Tauri CLI (npm prebuilt)
+        run: npm install -g @tauri-apps/cli@^2
 
       - name: Init iOS Xcode project
         working-directory: MoRead_iOS_HD
-        run: cargo tauri ios init --ci
+        run: tauri ios init --ci
 
       - name: Build IPA (Tauri CLI, unsigned)
         working-directory: MoRead_iOS_HD
         run: |
           set -e
-          cargo tauri ios build --no-sign
+          tauri ios build --no-sign --verbose
           find . -name '*.ipa' -print
 
       - name: Package unsigned IPA
