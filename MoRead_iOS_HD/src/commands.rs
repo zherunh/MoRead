@@ -1,7 +1,9 @@
 use crate::formats;
 use crate::model::*;
 use crate::store;
-use crate::{apply_boss_key, persist_window, AppState};
+use crate::{apply_boss_key, AppState};
+#[cfg(not(target_os = "ios"))]
+use crate::persist_window;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
