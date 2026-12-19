@@ -226,10 +226,14 @@ jobs:
         run: |
           set -e
           ls gen/apple
-          xcodebuild -list -project gen/apple/MoReadHD.xcodeproj
+          PROJ=$(ls -d gen/apple/*.xcodeproj | head -n 1)
+          echo "Project: $PROJ"
+          xcodebuild -list -project "$PROJ"
+          SCHEME=$(xcodebuild -list -project "$PROJ" | awk '/Schemes:/{f=1;next} f&&NF{print $1;exit}')
+          echo "Scheme: $SCHEME"
           xcodebuild \
-            -project gen/apple/MoReadHD.xcodeproj \
-            -scheme MoReadHD \
+            -project "$PROJ" \
+            -scheme "$SCHEME" \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -243,8 +247,9 @@ jobs:
         run: |
           set -e
           PRODUCTS="MoRead_iOS_HD/build/xcode/Build/Products/Release-iphoneos"
-          APP="$PRODUCTS/MoReadHD.app"
-          test -d "$APP"
+          APP=$(find "$PRODUCTS" -maxdepth 1 -name '*.app' -type d | head -n 1)
+          test -n "$APP"
+          echo "App: $APP"
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 墨悦 HD" "$APP/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.17" "$APP/Info.plist" || true
           codesign --force --sign - --timestamp=none "$APP"
