@@ -176,7 +176,7 @@ function topBooks(stats) {
 export function renderStats(container) {
   if (!state.settings.statsEnabled) {
     container.innerHTML = `<section class="view stats-view">
-      <header class="view-head"><div><p class="eyebrow">READING · 阅读痕迹</p><h1 class="display">阅读统计</h1></div><div class="lede">统计是可选功能，只记在本机。</div></header>
+      <header class="view-head"><div><p class="eyebrow">阅读统计</p><h1 class="display">阅读统计</h1></div><div class="lede">统计是可选功能，只记在本机。</div></header>
       <div class="empty"><div class="empty-art">${icon("chart")}</div><h2>统计已关闭</h2><p>打开后会记录每天的阅读时长、次数、字数与时段的阅读密度，<br>数据只存在这台电脑上。</p><button class="btn primary" id="statsOn">${icon("chart")}开启统计</button></div>
     </section>`;
     container.querySelector("#statsOn")?.addEventListener("click", () => {
@@ -214,7 +214,7 @@ export function renderStats(container) {
   const empty = totalSec < 30 && !sessions && !words;
   container.innerHTML = `<section class="view stats-view">
     <header class="view-head">
-      <div><p class="eyebrow">READING · 阅读痕迹</p><h1 class="display">阅读统计</h1></div>
+      <div><p class="eyebrow">阅读统计</p><h1 class="display">阅读统计</h1></div>
       <div class="st-head-side">
         <div class="lede">读过的每一分钟，<br>都变成了你。</div>
         <button class="btn sm" data-st-docs="1" title="统计口径与文档库">${icon("external")}访问文档</button>
@@ -227,7 +227,7 @@ export function renderStats(container) {
         : `
     <div class="st-hero">
       <div class="st-hero-main">
-        <p class="eyebrow">TOTAL TIME</p>
+        <p class="eyebrow">累计阅读时长</p>
         <div class="st-big">${total.main}<small>${total.unit}</small>${total.sub ? `<em>${total.sub}</em>` : ""}</div>
         <div class="st-hero-sub">累计阅读 · 今日 ${today.main} ${today.unit}${today.sub ? " " + today.sub : ""} · 连续 ${streak} 天</div>
       </div>

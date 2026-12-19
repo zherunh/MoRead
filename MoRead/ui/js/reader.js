@@ -8,15 +8,21 @@ import {
   applyAppearance,
   applyReaderStyle,
   chapterTextOf,
+  coverPalette,
+  coverUrl,
   dateKey,
+  decodeFontChoice,
   defaultReadingFor,
   ensureCustomFont,
   findBook,
   fmtMinutes,
+  fontChoiceValue,
+  fontOptionsHtml,
   lastReadBook,
   percent,
   readerCfg,
   saveSettings,
+  setGlobalMode,
   setTitleMeta,
   state,
   upsertBook,
@@ -153,7 +159,13 @@ function startClock() {
   stopClock();
   state.readSeconds = 0;
   clockTimer = setInterval(() => {
-    if (document.visibilityState === "visible" && state.view === "reader") {
+    // 只在前台且正在阅读时计时：最小化、被遮挡、切到别的应用都不算。
+    if (
+      document.visibilityState === "visible" &&
+      document.hasFocus() &&
+      state.appFocused !== false &&
+      state.view === "reader"
+    ) {
       state.readSeconds += 30;
       if (state.readSeconds >= 120) flushTime();
     }
@@ -203,7 +215,7 @@ function startAutoTurn() {
   const sec = Number(readerCfg().autoTurnSec || 0);
   if (!sec || sec < 5) return;
   autoTurnTimer = setInterval(() => {
-    if (document.visibilityState !== "visible" || state.view !== "reader") return;
+    if (document.visibilityState !== "visible" || state.appFocused === false || state.view !== "reader") return;
     if (window.getSelection()?.toString()) return;
     turn(1);
   }, sec * 1000);
@@ -221,7 +233,7 @@ function startReminder() {
   readingStartedAt = Date.now();
   if (!min) return;
   reminderTimer = setInterval(() => {
-    if (state.view !== "reader" || document.visibilityState !== "visible") return;
+    if (state.view !== "reader" || document.visibilityState !== "visible" || state.appFocused === false) return;
     if (Date.now() - readingStartedAt >= min * 60000) {
       readingStartedAt = Date.now();
       toast(`已经读了 ${min} 分钟，起来活动一下，看看远处。`, "", 5200);
@@ -254,8 +266,27 @@ export async function openReader(id, opts = {}) {
       book.reading.fontFamily = "custom";
       invoke("save_book_reading", { id: book.id, reading: book.reading }).catch(() => {});
     }
-    if (book.reading?.fontFamily === "custom" && book.reading.fontPath) {
-      ensureCustomFont(book.reading).catch(() => toast("自定义字体未能载入，已回退内置字体", "err", 3800));
+    // 竖排文字已停用：旧书设置统一回横排，竖排翻页回落到滚动。
+    if (book.reading) {
+      if (book.reading.writingMode === "vertical" || book.reading.pageMode === "vertical") {
+        book.reading.writingMode = "horizontal";
+        if (book.reading.pageMode === "vertical") book.reading.pageMode = "scroll";
+        invoke("save_book_reading", { id: book.id, reading: book.reading }).catch(() => {});
+      }
+    }
+    const fontCfg = readerCfg();
+    if (fontCfg.fontFamily === "custom" && fontCfg.fontPath) {
+      ensureCustomFont(fontCfg).catch(() => {
+        toast("自定义字体加载失败，已回退到内置字体", "err", 3800);
+        if (book.reading) {
+          book.reading.fontFamily = "serif";
+          book.reading.fontPath = "";
+          invoke("save_book_reading", { id: book.id, reading: book.reading }).catch(() => {});
+        }
+        state.customFontPath = "";
+        state.customFontLoaded = false;
+        applyAppearance();
+      });
     }
     state.settings.lastBook = book.id;
     book.lastReadAt = Date.now();
@@ -290,35 +321,31 @@ export async function openReader(id, opts = {}) {
 
 function persistReading(patch = {}, opts = {}) {
   if (!state.book) return;
-  const next = { ...readerCfg(), ...patch };
+  const next = { ...readerCfg(), ...patch, writingMode: "horizontal" };
   state.book.reading = next;
   state.book.readingInitialized = true;
   upsertBook(state.book);
   const reader = document.getElementById("reader");
   if (reader) {
-    // applyReaderStyle 会同步 data-writing；先保留旧值，交给 applyReaderMode 判断是否需要重建正文。
-    const prevWriting = reader.dataset.writing;
     applyReaderStyle(reader);
-    if (patch.writingMode && patch.writingMode !== prevWriting) reader.dataset.writing = prevWriting;
-    reader.dataset.mode = next.writingMode === "vertical" ? "scroll" : next.pageMode;
+    reader.dataset.mode = next.pageMode;
   }
   if (opts.rerender) rerenderChapterBody();
-  else if (next.pageMode === "paged" && next.writingMode !== "vertical") layoutPaged(computeRatio());
+  else if (next.pageMode === "paged") layoutPaged(computeRatio());
   invoke("save_book_reading", { id: state.book.id, reading: next }).catch((e) => toast(String(e), "err"));
   startAutoTurn();
 }
 
-export function applyReaderMode(next) {  const reader = document.getElementById("reader");
+export function applyReaderMode(next) {
+  const reader = document.getElementById("reader");
   if (!reader) return;
-  const wasVertical = reader.dataset.writing === "vertical";
-  const memorial = next.pageMode === "memorial";
-  reader.dataset.mode = memorial ? "memorial" : next.writingMode === "vertical" ? "scroll" : next.pageMode;
-  reader.dataset.writing = memorial ? "horizontal" : next.writingMode;
-  if (wasVertical && !memorial) rerenderChapterBody();
+  const mode = next.pageMode || "scroll";
+  reader.dataset.mode = mode;
+  reader.dataset.writing = "horizontal";
   applyReaderStyle(reader);
   const chapter = document.getElementById("chapter");
-  if (chapter && (memorial || chapter.dataset.memorial || next.writingMode === "vertical" || next.pageMode !== "paged")) {
-    // 退出翻页/竖排/奏折时，清掉分页内联尺寸，否则滚动模式会被上一页的固定高度裁掉。
+  if (chapter && (mode !== "paged" || chapter.dataset.memorial)) {
+    // 退出翻页时清掉分页内联尺寸，避免滚动模式被固定高度裁切。
     chapter.style.height = "";
     chapter.style.width = "";
     chapter.style.margin = "";
@@ -354,23 +381,14 @@ export function applyReaderMode(next) {  const reader = document.getElementById(
       pw.style.margin = "";
     }
   }
-  const vp = document.getElementById("readerViewport");
-  if (memorial) {
+  if (mode === "memorial") {
     if (chapter) chapter.dataset.memorial = "1";
     layoutMemorial(computeRatio());
   } else if (chapter && chapter.dataset.memorial) {
     chapter.dataset.memorial = "";
-    if (chapter) chapter.style.display = "";
+    chapter.style.display = "";
     layoutDebounced();
-  } else if (next.writingMode === "vertical") {
-    if (vp) {
-      vp.scrollTop = 0;
-      requestAnimationFrame(() => {
-        vp.scrollLeft = Math.max(0, vp.scrollWidth - vp.clientWidth);
-        paintProgress();
-      });
-    }
-  } else if (next.pageMode === "paged") {
+  } else if (mode === "paged") {
     layoutPaged(computeRatio());
   }
 }
@@ -618,6 +636,8 @@ export function leaveReader() {
   hideSelection();
   state.chapter = null;
   state.view = "library";
+  // 通知后端释放整本书的解析缓存并回收内存。
+  invoke("reader_closed").catch(() => {});
 }
 
 export function closeReader() {
@@ -754,6 +774,170 @@ function rerenderChapterBody() {
   else layoutDebounced();
 }
 
+function fmtCardDate(ms) {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function fmtCardDuration(sec) {
+  const s = Math.max(0, Number(sec) || 0);
+  if (s < 60) return s > 0 ? "不足 1 分钟" : "0 分钟";
+  if (s < 3600) return `${Math.round(s / 60)} 分钟`;
+  const h = Math.floor(s / 3600);
+  const m = Math.round((s % 3600) / 60);
+  return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`;
+}
+
+function endCardData(book) {
+  const stat = (state.stats?.books || {})[book.id] || {};
+  const sec = Number(stat.seconds || 0);
+  const firstAt = Number(stat.firstAt || 0) || Number(book.addedAt || 0);
+  const lastAt = Number(stat.lastAt || 0) || Number(book.lastReadAt || 0);
+  return { sec, firstAt, lastAt };
+}
+
+function endCardHtml(book) {
+  const pal = coverPalette(book);
+  const img = coverUrl(book);
+  const { sec, firstAt, lastAt } = endCardData(book);
+  return `<section class="book-end-card" id="bookEndCard">
+    <div class="bec-cover" style="--gc-1:${pal.c1};--gc-2:${pal.c2};--gc-3:${pal.c3};--gc-ink:${pal.ink}">
+      ${img ? `<img src="${img}" alt="" onerror="this.remove()">` : escapeHtml(book.title)}
+    </div>
+    <div class="bec-kicker">MOREAD · 阅读卡片</div>
+    <h3 class="bec-title">${escapeHtml(book.title)}</h3>
+    <div class="bec-author">${escapeHtml(book.author || "佚名")}</div>
+    <div class="bec-slogan">读到了书籍尽头</div>
+    <div class="bec-stats">
+      <div><span>阅读时长</span><b>${escapeHtml(fmtCardDuration(sec))}</b></div>
+      <div><span>开始时间</span><b>${escapeHtml(fmtCardDate(firstAt))}</b></div>
+      <div><span>最后阅读</span><b>${escapeHtml(fmtCardDate(lastAt))}</b></div>
+    </div>
+    <button class="btn sm primary bec-share" id="shareEndCard">${icon("share")}分享阅读卡片</button>
+  </section>`;
+}
+
+async function shareEndCard() {
+  const book = state.book;
+  if (!book) return;
+  const pal = coverPalette(book);
+  const { sec, firstAt, lastAt } = endCardData(book);
+  const W = 720;
+  const H = 1040;
+  const canvas = document.createElement("canvas");
+  canvas.width = W * 2;
+  canvas.height = H * 2;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(2, 2);
+  const rr = (x, y, w, h, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  };
+  ctx.fillStyle = "#F7F1E7";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(139,157,119,.14)";
+  ctx.beginPath();
+  ctx.arc(620, 110, 170, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(212,163,115,.16)";
+  ctx.beginPath();
+  ctx.arc(90, 930, 200, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#8B7E70";
+  ctx.font = '500 16px "Microsoft YaHei UI", sans-serif';
+  ctx.textAlign = "center";
+  ctx.fillText("MOREAD · 阅读卡片", W / 2, 76);
+  const cx = W / 2 - 110;
+  const cy = 122;
+  const grad = ctx.createLinearGradient(cx, cy, cx + 220, cy + 300);
+  grad.addColorStop(0, pal.c1);
+  grad.addColorStop(1, pal.c2);
+  ctx.save();
+  rr(cx, cy, 220, 300, 16);
+  ctx.clip();
+  ctx.fillStyle = grad;
+  ctx.fillRect(cx, cy, 220, 300);
+  ctx.fillStyle = pal.ink;
+  ctx.font = '600 26px "Microsoft YaHei UI", sans-serif';
+  const lines = [];
+  let line = "";
+  for (const ch of String(book.title || "未命名")) {
+    if (ctx.measureText(line + ch).width > 168 || line.length >= 9) {
+      lines.push(line);
+      line = ch;
+    } else line += ch;
+    if (lines.length >= 3) break;
+  }
+  if (line && lines.length < 3) lines.push(line);
+  lines.forEach((l, i) => ctx.fillText(l, W / 2, cy + 132 + i * 38));
+  ctx.restore();
+  ctx.fillStyle = "#3C3129";
+  ctx.font = '600 36px "Songti SC", "SimSun", serif';
+  ctx.fillText(String(book.title || "未命名").slice(0, 22), W / 2, 492);
+  ctx.fillStyle = "#8B7E70";
+  ctx.font = '400 18px "Microsoft YaHei UI", sans-serif';
+  ctx.fillText(String(book.author || "佚名"), W / 2, 534);
+  ctx.fillStyle = "#7C5B3E";
+  ctx.font = '600 30px "Songti SC", "SimSun", serif';
+  ctx.fillText("读到了书籍尽头", W / 2, 638);
+  const rows = [
+    ["阅读时长", fmtCardDuration(sec)],
+    ["开始时间", fmtCardDate(firstAt)],
+    ["最后阅读", fmtCardDate(lastAt)],
+  ];
+  ctx.textAlign = "left";
+  rows.forEach(([label, value], i) => {
+    const y = 728 + i * 62;
+    ctx.strokeStyle = "rgba(92,64,51,.18)";
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(140, y - 22);
+    ctx.lineTo(W - 140, y - 22);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#8B7E70";
+    ctx.font = '400 18px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText(label, 140, y + 8);
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#3C3129";
+    ctx.font = '500 18px "Microsoft YaHei UI", sans-serif';
+    ctx.fillText(value, W - 140, y + 8);
+    ctx.textAlign = "left";
+  });
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#B0A395";
+  ctx.font = '400 14px "Microsoft YaHei UI", sans-serif';
+  ctx.fillText("墨悦 MoRead", W / 2, 988);
+  const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("生成图片失败"))), "image/png"));
+  if (!blob) return;
+  let copied = false;
+  if (navigator.clipboard?.write && window.ClipboardItem) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      copied = true;
+    } catch {}
+  }
+  if (!copied) {
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      await invoke("copy_png_to_clipboard", { png: Array.from(bytes) });
+      copied = true;
+    } catch {}
+  }
+  if (copied) toast("阅读卡片图片已复制，可直接粘贴分享", "ok", 2600);
+  else {
+    downloadBlob(blob, `《${book.title}》阅读卡片.png`);
+    toast("已保存阅读卡片图片", "ok", 2600);
+  }
+}
+
 export async function loadChapter(index, opts = {}) {
   if (!state.book) return;
   const target = Math.max(0, Math.min((state.book.chapterCount || 1) - 1, index));
@@ -813,6 +997,11 @@ export async function loadChapter(index, opts = {}) {
       bodyEl.classList.remove("verse");
     }
 
+    const book = state.book;
+    if (state.settings.showEndCard !== false && data.index >= (data.chapterCount || 1) - 1) {
+      chapter.insertAdjacentHTML("beforeend", endCardHtml(book));
+      chapter.querySelector("#shareEndCard")?.addEventListener("click", shareEndCard);
+    }
     document.getElementById("rtChapter").textContent = `${label} · ${heading}`;
     applyChapterOptions(bodyEl);
     applyHighlights();
@@ -2077,14 +2266,7 @@ function openType() {
           </div>
         </div>
         <div class="type-block">
-          <div class="type-label"><span>文字方向</span></div>
-          <div class="seg" id="writingSeg">
-            <button data-writing="horizontal" class="${s.writingMode !== "vertical" ? "active" : ""}">横排</button>
-            <button data-writing="vertical" class="${s.writingMode === "vertical" ? "active" : ""}">竖排</button>
-          </div>
-        </div>
-        <div class="type-block">
-          <div class="type-label"><span>标题对齐</span><span class="faint" style="font-size:9px">方正小标宋</span></div>
+          <div class="type-label"><span>标题对齐</span></div>
           <div class="seg" id="titleAlignSeg">
             <button data-align="center" class="${(s.titleAlign || "center") !== "left" ? "active" : ""}">居中</button>
             <button data-align="left" class="${s.titleAlign === "left" ? "active" : ""}">左对齐</button>
@@ -2119,23 +2301,12 @@ function openType() {
           </div>
         </div>
         <div class="type-block">
-          <div class="type-label"><span>字体</span><span class="faint" style="font-size:9px">${(state.fonts || []).length} 个本地字体</span></div>
-          <div class="type-sample" id="typeSample">纸上的光，落在字里行间。</div>
-          <div class="font-section-label">内置</div>
-          <div id="builtinFonts">
-            ${builtin
-              .map(
-                ([v, n, d]) => `<button class="font-choice ${s.fontFamily === v ? "active" : ""}" data-font="${v}">
-                  <span>${n}</span><span class="fc-meta">${d}</span></button>`
-              )
-              .join("")}
-          </div>
-          <div class="font-section-label">墨悦字库</div>
-          <div class="font-scroll" id="fontScroll">
-            ${fonts.length ? fonts.map((f) => `<button class="font-choice ${s.fontFamily === "custom" && s.fontPath === f.path ? "active" : ""}" data-path="${escapeHtml(f.path)}" data-family="${escapeHtml(f.family)}" title="${escapeHtml(f.fileName)}">
-              <span>${escapeHtml(f.family)}</span><span class="fc-meta">${f.format.toUpperCase()}</span></button>`).join("") : `<div class="note-empty" style="padding:18px">字体库还是空的，去「设置 · 字体库」导入字体</div>`}
-          </div>
-          <div class="settings-note">导入后会复制到墨悦自管字库，可在「设置 · 字体库」管理。</div>
+          <div class="type-label"><span>字体</span><span class="faint" style="font-size:9px">内置 · 已导入 · 系统字体</span></div>
+          <div class="type-sample" id="typeSample">字体预览：阅读让生活更从容。</div>
+          <select class="sort-select font-select" id="typeFontSel" aria-label="选择字体" style="width:100%;margin-top:8px">
+            ${fontOptionsHtml(fontChoiceValue(s.fontFamily, s.fontPath))}
+          </select>
+          <div class="settings-note">可直接选择电脑已安装的字体；导入的字体在「设置 → 字体」中管理。</div>
         </div>
         <div class="type-block type-book-actions">
           <div class="settings-note">${perBook ? "这些设置只影响当前这本书，不改变其他书的排版。" : "这里编辑的是新书默认排版。"}</div>
@@ -2200,16 +2371,6 @@ function openType() {
     })
   );
 
-  document.querySelectorAll("#writingSeg [data-writing]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      settings.writingMode = btn.dataset.writing;
-      document.querySelectorAll("#writingSeg [data-writing]").forEach((b) => b.classList.toggle("active", b === btn));
-      if (state.book) persistReading({ writingMode: settings.writingMode });
-      else { saveSettings(); applyReaderStyle(reader); }
-      applyReaderMode({ ...settings, writingMode: settings.writingMode });
-    })
-  );
-
   document.querySelectorAll("#titleAlignSeg [data-align]").forEach((btn) =>
     btn.addEventListener("click", () => {
       settings.titleAlign = btn.dataset.align;
@@ -2253,35 +2414,23 @@ function openType() {
     else saveSettings();
   });
 
-  document.querySelectorAll("#builtinFonts [data-font]").forEach((btn) =>
-    btn.addEventListener("click", async () => {
-      settings.fontFamily = btn.dataset.font;
-      settings.fontPath = "";
-      document.querySelectorAll("#builtinFonts .font-choice").forEach((b) => b.classList.toggle("active", b === btn));
-      document.querySelectorAll("#fontScroll .font-choice").forEach((b) => b.classList.remove("active"));
-      sync();
-      if (state.book) persistReading({ fontFamily: settings.fontFamily, fontPath: "" });
-      else saveSettings();
-    })
-  );
-
-  document.querySelectorAll("#fontScroll [data-path]").forEach((btn) =>
-    btn.addEventListener("click", async () => {
-      settings.fontFamily = "custom";
-      settings.fontPath = btn.dataset.path;
+  document.getElementById("typeFontSel")?.addEventListener("change", async (e) => {
+    const { fontFamily, fontPath } = decodeFontChoice(e.target.value);
+    const next = { fontFamily, fontPath };
+    if (fontFamily === "custom" && fontPath) {
       try {
-        await ensureCustomFont(settings);
-        applyReaderStyle(reader);
-        document.querySelectorAll("#fontScroll .font-choice").forEach((b) => b.classList.toggle("active", b === btn));
-        document.querySelectorAll("#builtinFonts .font-choice").forEach((b) => b.classList.remove("active"));
-        toast(`已应用「${btn.dataset.family}」`, "ok", 1800);
-        if (state.book) persistReading({ fontFamily: "custom", fontPath: settings.fontPath });
-        else saveSettings();
-      } catch (e) {
-        toast(`字体加载失败：${e}`, "err", 4000);
+        await ensureCustomFont({ ...(state.book ? readerCfg() : state.settings), ...next });
+      } catch (err) {
+        toast(`字体加载失败：${err?.message || err}`, "err", 4000);
+        return;
       }
-    })
-  );
+    }
+    settings.fontFamily = fontFamily;
+    settings.fontPath = fontPath;
+    sync();
+    if (state.book) persistReading(next);
+    else { saveSettings(); applyReaderStyle(reader); }
+  });
 
   document.getElementById("saveFormatDefault")?.addEventListener("click", () => {
     if (!state.book) return;
@@ -2321,12 +2470,13 @@ function openQuick() {
     ["day", "日间"],
     ["night", "夜间"],
     ["eye", "护眼"],
+    ["nighteye", "夜晚护眼"],
   ];
   const swatches = [["", "自动"], ["#F6EFE1", "纸白"], ["#E9F0E4", "豆绿"], ["#F3E9D8", "米黄"], ["#E8EEF6", "雾蓝"], ["#1B1F24", "墨黑"]];
   openLayer(`<div class="scrim quick-scrim"></div>
     <section class="quick-sheet" role="dialog" aria-label="快捷设置">
       <header class="quick-head">
-        <div><b>快捷设置</b><small>只作用于当前这本书</small></div>
+        <div><b>快捷设置</b><small>样式与背景与软件整体统一</small></div>
         <button class="icon-btn" data-close="1" aria-label="关闭">${icon("close")}</button>
       </header>
       <div class="quick-body">
@@ -2342,11 +2492,15 @@ function openQuick() {
             ${swatches.map(([v, n]) => `<button data-qbg="${v}" class="${(s.readBg || "") === v ? "active" : ""}" title="${n}"><i style="${v ? `background:${v}` : "background:linear-gradient(135deg,#fff,#ddd)"}"></i><span>${n}</span></button>`).join("")}
           </div>
         </div>
+        <div class="quick-group quick-inline">
+          <label>字体</label>
+          <select id="qFont" class="sort-select font-select">
+            ${fontOptionsHtml(fontChoiceValue(s.fontFamily, s.fontPath))}
+          </select>
+        </div>
         <div class="quick-row"><span>字号</span><input type="range" data-q="fontSize" min="14" max="34" step="1" value="${s.fontSize}"><b>${s.fontSize}</b></div>
         <div class="quick-row"><span>行距</span><input type="range" data-q="lineHeight" min="1.3" max="2.8" step="0.05" value="${s.lineHeight}"><b>${Number(s.lineHeight).toFixed(1)}</b></div>
         <div class="quick-row"><span>页边距</span><input type="range" data-q="margin" min="16" max="140" step="2" value="${s.margin}"><b>${s.margin}</b></div>
-        <div class="quick-row"><span>亮度</span><input type="range" data-q="brightness" min="55" max="115" step="1" value="${s.brightness ?? 100}"><b>${s.brightness ?? 100}%</b></div>
-        <div class="quick-row"><span>蓝光</span><input type="range" data-q="blueLight" min="0" max="65" step="1" value="${s.blueLight || 0}"><b>${s.blueLight || 0}%</b></div>
         <div class="quick-group">
           <label>翻页</label>
           <div class="seg quick-seg quick-seg-wide" id="qMode">
@@ -2360,10 +2514,6 @@ function openQuick() {
           <div class="seg quick-seg" id="qCols">
             <button data-qcols="1" class="${(s.columns || 1) === 1 ? "active" : ""}">单栏</button>
             <button data-qcols="2" class="${(s.columns || 1) === 2 ? "active" : ""}">双栏</button>
-          </div>
-          <div class="seg quick-seg" id="qWriting">
-            <button data-qwriting="horizontal" class="${s.writingMode !== "vertical" ? "active" : ""}">横</button>
-            <button data-qwriting="vertical" class="${s.writingMode === "vertical" ? "active" : ""}">竖</button>
           </div>
         </div>
         <div class="quick-group quick-inline">
@@ -2395,25 +2545,44 @@ function openQuick() {
       const val = parseFloat(el.value);
       el.parentElement.querySelector("b").textContent = fmt ? fmt(val) : val;
       persistReading({ [key]: val });
-      if (key === "brightness" || key === "blueLight") applyReaderStyle(document.getElementById("reader"));
     });
   };
   document.querySelectorAll("[data-q]").forEach((el) => {
     const key = el.dataset.q;
-    bindQ(key, el, key === "brightness" || key === "blueLight" ? (v) => `${v}%` : key === "lineHeight" ? (v) => Number(v).toFixed(1) : null);
+    bindQ(key, el, key === "lineHeight" ? (v) => Number(v).toFixed(1) : null);
   });
   document.querySelectorAll("#qTheme [data-qtheme]").forEach((btn) =>
     btn.addEventListener("click", () => {
       document.querySelectorAll("#qTheme [data-qtheme]").forEach((b) => b.classList.toggle("active", b === btn));
-      persistReading({ themeMode: btn.dataset.qtheme });
+      setGlobalMode(btn.dataset.qtheme);
+      if (state.book) persistReading({ themeMode: state.settings.mode });
+      rerenderChapterBody();
+      layoutDebounced();
+      saveSettings(60);
     })
   );
   document.querySelectorAll("#qBg [data-qbg]").forEach((btn) =>
     btn.addEventListener("click", () => {
       document.querySelectorAll("#qBg [data-qbg]").forEach((b) => b.classList.toggle("active", b === btn));
-      persistReading({ readBg: btn.dataset.qbg || "" });
+      state.settings.bgColor = btn.dataset.qbg || "";
+      applyAppearance();
+      saveSettings(60);
     })
   );
+  document.getElementById("qFont")?.addEventListener("change", async (e) => {
+    const { fontFamily, fontPath } = decodeFontChoice(e.target.value);
+    const next = { fontFamily, fontPath };
+    if (fontFamily === "custom" && fontPath) {
+      try {
+        await ensureCustomFont({ ...readerCfg(), ...next });
+      } catch (err) {
+        toast(`字体加载失败：${err?.message || err}`, "err", 4000);
+        return;
+      }
+    }
+    persistReading(next);
+    rerenderChapterBody();
+  });
   document.querySelectorAll("#qMode [data-qmode]").forEach((btn) =>
     btn.addEventListener("click", () => {
       document.querySelectorAll("#qMode [data-qmode]").forEach((b) => b.classList.toggle("active", b === btn));
@@ -2430,13 +2599,6 @@ function openQuick() {
       document.querySelectorAll("#qCols [data-qcols]").forEach((b) => b.classList.toggle("active", b === btn));
       persistReading({ columns: Number(btn.dataset.qcols) });
       layoutDebounced();
-    })
-  );
-  document.querySelectorAll("#qWriting [data-qwriting]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      document.querySelectorAll("#qWriting [data-qwriting]").forEach((b) => b.classList.toggle("active", b === btn));
-      persistReading({ writingMode: btn.dataset.qwriting });
-      applyReaderMode(readerCfg());
     })
   );
   document.getElementById("qCss").addEventListener("change", (e) => {

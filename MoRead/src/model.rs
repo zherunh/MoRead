@@ -63,8 +63,6 @@ pub struct BookReading {
     pub word_break: String,
     pub theme_mode: String,
     pub read_bg: String,
-    pub brightness: f32,
-    pub blue_light: f32,
     pub auto_turn_sec: u32,
 }
 
@@ -89,8 +87,6 @@ impl Default for BookReading {
             word_break: "normal".into(),
             theme_mode: "day".into(),
             read_bg: String::new(),
-            brightness: 100.0,
-            blue_light: 0.0,
             auto_turn_sec: 0,
         }
     }
@@ -235,8 +231,6 @@ pub struct Settings {
     pub word_break: String,
     pub mode: String,
     pub read_bg: String,
-    pub brightness: f32,
-    pub blue_light: f32,
     pub auto_turn_sec: u32,
     pub reminder_min: u32,
     pub high_contrast: bool,
@@ -272,6 +266,8 @@ pub struct Settings {
     pub first_run: bool,
     /// 主题强调色（新拟态等主题共用），空表示跟随主题默认
     pub accent: String,
+    /// 新拟态主题下的背景色，空表示使用默认色
+    pub bg_color: String,
     /// 侧边栏收起（只留图标）
     pub sidebar_collapsed: bool,
     /// 是否启用阅读统计
@@ -285,6 +281,11 @@ pub struct Settings {
     pub btnd_auto_refresh: bool,
     /// 阅读小窗
     pub mini: MiniSettings,
+    /// 用户自定义分类
+    pub categories: Vec<String>,
+    /// 全书末尾阅读卡片
+    #[serde(default = "default_true")]
+    pub show_end_card: bool,
 }
 
 impl Default for Settings {
@@ -310,8 +311,6 @@ impl Default for Settings {
             word_break: "normal".into(),
             mode: "day".into(),
             read_bg: String::new(),
-            brightness: 100.0,
-            blue_light: 0.0,
             auto_turn_sec: 0,
             reminder_min: 0,
             high_contrast: false,
@@ -341,6 +340,7 @@ impl Default for Settings {
             ui_scale: 1.0,
             first_run: true,
             accent: String::new(),
+            bg_color: String::new(),
             sidebar_collapsed: false,
             stats_enabled: true,
             lock_enabled: false,
@@ -348,6 +348,8 @@ impl Default for Settings {
             btnd_dir: String::new(),
             btnd_auto_refresh: true,
             mini: MiniSettings::default(),
+            categories: Vec::new(),
+            show_end_card: true,
         }
     }
 }
@@ -358,6 +360,7 @@ pub struct BookStat {
     pub seconds: u64,
     pub sessions: u32,
     pub words: u64,
+    pub first_at: i64,
     pub last_at: i64,
 }
 
@@ -491,6 +494,7 @@ pub struct Bootstrap {
     pub library: Vec<Book>,
     pub stats: Stats,
     pub fonts: Vec<FontItem>,
+    pub system_fonts: Vec<String>,
     pub version: String,
     pub data_dir: String,
 }

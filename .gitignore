@@ -16,3 +16,11 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local version log (not uploaded)
+log.md
+
+# Runtime data directories
+MoRead/temp/
+MoRead/user/
+

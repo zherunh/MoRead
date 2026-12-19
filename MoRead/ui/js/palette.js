@@ -17,8 +17,8 @@ let selected = 0;
 
 function build() {
   const list = [
-    { group: "前往", id: "lib", label: "书架", hint: "所有藏书的房间", icon: "books", keys: "library shelf", run: () => go("library") },
-    { group: "前往", id: "stats", label: "阅读统计", hint: "看看这些天读了多少", icon: "chart", keys: "stats reading", run: () => go("stats") },
+    { group: "前往", id: "lib", label: "书架", hint: "全部书籍", icon: "books", keys: "library shelf", run: () => go("library") },
+    { group: "前往", id: "stats", label: "阅读统计", hint: "阅读时长与统计", icon: "chart", keys: "stats reading", run: () => go("stats") },
     { group: "前往", id: "sync", label: "同步", hint: "WebDAV 备份与恢复", icon: "sync", keys: "dav webdav backup", run: () => go("sync") },
     { group: "前往", id: "set", label: "设置", hint: "主题、字体、快捷键", icon: "gear", keys: "settings preferences", run: () => go("settings") },
     { group: "动作", id: "import", label: "导入书籍…", hint: "EPUB / TXT / Markdown / FB2", icon: "plus", keys: "import add epub txt", run: () => importFiles() },
@@ -86,7 +86,7 @@ function setTheme(theme) {
   state.settings.theme = theme;
   applyAppearance();
   saveSettings();
-  if (state.view === "settings") go("settings");
+  if (document.getElementById("settingsWindow")) go("settings");
   toast(`已切换到「${theme === "paper" ? "纸质" : theme === "minimal" ? "简约" : "新拟态"}」`, "ok", 1600);
 }
 

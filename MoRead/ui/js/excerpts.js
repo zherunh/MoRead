@@ -222,7 +222,7 @@ export function renderExcerpts(container) {
   container.innerHTML = `<section class="view excerpts-view">
     <header class="ee-head">
       <div>
-        <p class="eyebrow">EXCERPTS · 摘录</p>
+        <p class="eyebrow">摘录</p>
         <h1 class="display">摘录整理</h1>
         <p class="ee-lede">把全库的划线、笔记和书签放到一张桌上。筛选后复制成 Markdown、纯文本或 JSON。</p>
       </div>

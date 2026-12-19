@@ -24,6 +24,15 @@ const FONTS = {
   fzxbs: `"FZXBS", "Source Han Serif SC", "Songti SC", SimSun, serif`,
 };
 
+function miniFontStack(family = "serif") {
+  const fam = String(family || "serif");
+  if (fam.startsWith("sys:")) {
+    const name = fam.slice(4).replace(/["\\<>]/g, "").trim();
+    if (name) return `"${name}", "Source Han Serif SC", "Songti SC", SimSun, serif`;
+  }
+  return FONTS[fam] || FONTS.serif;
+}
+
 function escapeHtml(s = "") {
   return String(s).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 }
@@ -47,7 +56,7 @@ function applySkin(p) {
   el.mini.style.setProperty("--m-lh", String(s.lineHeight || 1.9));
   el.mini.style.setProperty("--m-gap", `${Number(s.gap ?? 1)}em`);
   el.mini.style.setProperty("--m-margin", `${Number(s.margin || 28)}px`);
-  el.mini.style.setProperty("--m-font", FONTS[s.fontFamily] || FONTS.serif);
+  el.mini.style.setProperty("--m-font", miniFontStack(s.fontFamily));
   if (p.accent) el.mini.style.setProperty("--m-accent", p.accent);
   document.querySelectorAll("#msBg [data-mbg]").forEach((b) => b.classList.toggle("active", (b.dataset.mbg || "") === (s.bg || "")));
   el.settings.classList.toggle("dark", dark);
@@ -311,9 +320,32 @@ function bind() {
   }
 }
 
+async function loadMiniFonts() {
+  const sel = $("#msFont");
+  if (!sel) return;
+  const keep = sel.value;
+  sel.innerHTML = `<option value="serif">宋体</option><option value="sans">黑体</option><option value="kai">楷体</option><option value="fzxbs">仿宋</option>`;
+  try {
+    const sys = await invoke("list_system_fonts");
+    if (Array.isArray(sys) && sys.length) {
+      const g = document.createElement("optgroup");
+      g.label = "系统字体";
+      for (const name of sys) {
+        const o = document.createElement("option");
+        o.value = `sys:${name}`;
+        o.textContent = name;
+        g.appendChild(o);
+      }
+      sel.appendChild(g);
+    }
+  } catch {}
+  if (keep) sel.value = keep;
+}
+
 /* --------------------------------- 启动 --------------------------------- */
 async function boot() {
   bind();
+  await loadMiniFonts();
   try {
     const p = await invoke("mini_payload");
     if (p) render(p);
@@ -325,6 +357,17 @@ async function boot() {
       const p = await invoke("mini_payload");
       if (p) render(p);
     } catch {}
+  });
+  const reloadIfEmpty = async () => {
+    if (payload) return;
+    try {
+      const p = await invoke("mini_payload");
+      if (p) render(p);
+    } catch {}
+  };
+  window.addEventListener("focus", reloadIfEmpty);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") reloadIfEmpty();
   });
   listen("mini-settings", (ev) => {
     if (!payload || !ev?.payload) return;

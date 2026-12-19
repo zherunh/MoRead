@@ -106,7 +106,7 @@ export function renderNotes(container) {
   container.innerHTML = `<section class="view notes-view">
     <header class="view-head">
       <div>
-        <p class="eyebrow">MARGINALIA · 页边</p>
+        <p class="eyebrow">书签与笔记</p>
         <h1 class="display">书签与笔记</h1>
       </div>
       <div class="lede" style="max-width:330px;text-align:right">所有书里的划线、书签与笔记，<br>都在这一页里。</div>

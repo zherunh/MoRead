@@ -78,6 +78,9 @@ P.notebook =
   '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 3.5v17M12 8h4M12 12h4M12 16h2.5"/>';
 P.doc =
   '<path d="M6 3.5h8l4 4v13H6v-17Z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/>';
+P.rss = '<path d="M5 11a8 8 0 0 1 8 8M5 5a14 14 0 0 1 14 14"/><circle cx="6" cy="18" r="1.5" fill="currentColor" stroke="none"/>';
+P.share = '<circle cx="6" cy="12" r="2.4"/><circle cx="17.5" cy="5.5" r="2.4"/><circle cx="17.5" cy="18.5" r="2.4"/><path d="m8.2 10.8 7-4.2M8.2 13.2l7 4.2"/>';
+P.shuffle = '<path d="M4 7h3.2l8.2 10H20M4 17h3.2l8.2-10H20"/><path d="m17 4 3 3-3 3M17 14l3 3-3 3"/>';
 
 export const icon = (name, cls = "") =>
   `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-${name}"></use></svg>`;

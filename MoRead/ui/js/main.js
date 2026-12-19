@@ -15,9 +15,9 @@ import {
   readerCommand,
   readerKey,
 } from "./reader.js";
-import { renderSettings } from "./settings.js";
+import { openSettings } from "./settings.js";
 import { renderStats } from "./stats.js";
-import { renderSync } from "./sync.js";
+import { renderRss } from "./rss.js";
 import {
   applyAppearance,
   DEFAULTS,
@@ -32,18 +32,15 @@ import { closeLayers, toast } from "./ui.js";
 
 const NAV = [
   ["library", "书架", "books"],
-  ["reader", "阅读", "book"],
   ["notes", "笔记", "note"],
   ["excerpts", "摘录", "quote"],
   ["stats", "统计", "chart"],
-  ["sync", "同步", "sync"],
   ["ai", "AI 问答", "sparkle"],
-  ["settings", "设置", "gear"],
 ];
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const APP_VERSION = "0.17Beta";
+const APP_VERSION = "1.0";
 
 function railHtml() {
   const s = state.settings || {};
@@ -55,6 +52,7 @@ function railHtml() {
   <div class="rail-spacer"></div>
   <button class="rail-ghost" data-act="palette" title="命令面板 · Ctrl K">${iconSvg("command")}<span class="rail-label">命令</span></button>
   <button class="rail-ghost" data-act="mini" title="阅读小窗">${iconSvg("window")}<span class="rail-label">小窗</span></button>
+  <button class="rail-ghost rail-settings" data-act="settings" title="设置">${iconSvg("gear")}<span class="rail-label">设置</span></button>
   <div class="rail-divider"></div>
   <div class="rail-foot">
     <span class="rail-ver">v${APP_VERSION}</span>
@@ -63,11 +61,15 @@ function railHtml() {
 }
 
 function dockHtml() {
-  return NAV.map(
-    ([id, label, ico]) => `<button data-nav="${id}" class="${id === "library" ? "active" : ""}" title="${label}">
+  return (
+    NAV.map(
+      ([id, label, ico]) => `<button data-nav="${id}" class="${id === "library" ? "active" : ""}" title="${label}">
       ${iconSvg(ico)}<small>${label}</small>
     </button>`
-  ).join("");
+    ).join("") +
+    `<button data-act="mini" title="阅读小窗">${iconSvg("window")}<small>小窗</small></button>
+     <button data-act="settings" title="设置">${iconSvg("gear")}<small>设置</small></button>`
+  );
 }
 
 function iconSvg(name) {
@@ -89,12 +91,16 @@ function toggleRail() {
   saveSettings();
 }
 
-function renderView(view) {
+function renderView(view, detail = {}) {
   const main = document.getElementById("main");
-  if (!main || view === "reader") return applyNav(view);
+  if (view === "reader") return applyNav(view);
+  if (view === "settings") {
+    openSettings();
+    return;
+  }
   if (view === "library") {
     renderLibrary(main);
-    setTitleMeta("本地书库");
+    setTitleMeta("书架");
   } else if (view === "notes") {
     renderNotes(main);
     setTitleMeta("书签与笔记");
@@ -103,22 +109,31 @@ function renderView(view) {
     setTitleMeta("摘录整理");
   } else if (view === "stats") {
     renderStats(main);
-    setTitleMeta("阅读痕迹");
-  } else if (view === "sync") {
-    renderSync(main);
-    setTitleMeta("云端同步");
+    setTitleMeta("阅读统计");
   } else if (view === "ai") {
     renderAi(main);
     setTitleMeta("AI 问答");
-  } else if (view === "settings") {
-    renderSettings(main);
-    setTitleMeta("偏好设置");
+  } else if (view === "rss") {
+    renderRss(main, detail);
+    setTitleMeta(detail?.feedTitle || "报纸阅读");
   }
   applyNav(view);
   main.scrollTop = 0;
 }
 
+function leaveBtndIfNeeded(nextView) {
+  if (nextView === "library") return;
+  if (state.source === "btnd") {
+    state.source = "local";
+    invoke("btnd_stop").catch(() => {});
+  }
+}
+
 async function navigate(view) {
+  if (view === "settings") return openSettings();
+  if (view === "sync") return openSettings("sync");
+  if (document.getElementById("settingsWindow")) closeLayers();
+  leaveBtndIfNeeded(view);
   if (state.view === "reader" && view !== "reader") {
     leaveReader();
   }
@@ -139,54 +154,6 @@ function openMiniFromRail() {
     .catch((e) => toast(String(e), "err", 3600));
 }
 
-const WINDOW_PRESETS = [
-  ["phone", "手机", "390 × 844", 390, 844],
-  ["tablet", "平板", "820 × 1080", 820, 1080],
-  ["square", "小窗", "540 × 540", 540, 540],
-  ["compact", "竖屏", "460 × 720", 460, 720],
-  ["wide", "宽屏", "1280 × 800", 1280, 800],
-];
-
-function closeSizeMenu() {
-  document.querySelector(".win-size-pop")?.remove();
-}
-function bindWindowSizeMenu() {
-  const anchor = document.getElementById("winSize");
-  if (!anchor) return;
-  anchor.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (document.querySelector(".win-size-pop")) return closeSizeMenu();
-    const pop = document.createElement("div");
-    pop.className = "win-size-pop";
-    pop.innerHTML = `<div class="wsp-head"><span>窗口尺寸</span><small>可拖边缘自由缩放</small></div>
-      ${WINDOW_PRESETS.map(
-        ([id, label, size, w, h]) =>
-          `<button class="wsp-item" data-size="${id}" data-w="${w}" data-h="${h}"><span>${label}</span><small>${size}</small></button>`
-      ).join("")}`;
-    document.body.appendChild(pop);
-    const r = anchor.getBoundingClientRect();
-    pop.style.top = `${Math.round(r.bottom + 8)}px`;
-    pop.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
-    requestAnimationFrame(() => pop.classList.add("show"));
-    pop.addEventListener("click", (ev) => {
-      const item = ev.target.closest("[data-size]");
-      if (!item) return;
-      invoke("win_resize", { width: Number(item.dataset.w), height: Number(item.dataset.h) })
-        .then(() => toast(`已切换到${item.querySelector("span").textContent}尺寸`, "ok", 2200))
-        .catch((err) => toast(String(err), "err"));
-      closeSizeMenu();
-    });
-  });
-  document.addEventListener("pointerdown", (e) => {
-    if (!document.querySelector(".win-size-pop")) return;
-    if (e.target.closest(".win-size-pop") || e.target.closest("#winSize")) return;
-    closeSizeMenu();
-  });
-  window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") closeSizeMenu();
-  });
-}
-
 function bindShell() {
   mountSprite();
   const rail = document.getElementById("rail");
@@ -202,35 +169,43 @@ function bindShell() {
     if (act === "palette") return openPalette();
     if (act === "rail") return toggleRail();
     if (act === "mini") return openMiniFromRail();
+    if (act === "settings") {
+      leaveBtndIfNeeded("settings");
+      return openSettings();
+    }
   };
   rail.addEventListener("click", onNavClick);
   dock?.addEventListener("click", (e) => {
     const nav = e.target.closest("[data-nav]")?.dataset.nav;
-    if (nav) navigate(nav);
+    if (nav) return navigate(nav);
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "mini") return openMiniFromRail();
+    if (act === "settings") {
+      leaveBtndIfNeeded("settings");
+      return openSettings();
+    }
   });
 
-  document.getElementById("brandMark")?.addEventListener("click", () => navigate("library"));
-  document.getElementById("brandName")?.addEventListener("click", () => navigate("library"));
-
-  document.getElementById("winMin").addEventListener("click", () => invoke("win_min").catch(() => {}));
-  document.getElementById("winMax").addEventListener("click", () => invoke("win_max").catch(() => {}));
-  document.getElementById("winClose").addEventListener("click", () => invoke("win_close").catch(() => {}));
-  bindWindowSizeMenu();
+  document.getElementById("winMin")?.addEventListener("click", () => invoke("win_min").catch(() => {}));
+  document.getElementById("winMax")?.addEventListener("click", () => invoke("win_max").catch(() => {}));
+  document.getElementById("winClose")?.addEventListener("click", () => invoke("win_close").catch(() => {}));
 
   const titlebar = document.getElementById("titlebar");
-  titlebar.addEventListener("pointerdown", (e) => {
+  titlebar?.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     if (e.target.closest("button, input, select, a")) return;
     invoke("win_drag").catch(() => {});
   });
-  titlebar.addEventListener("dblclick", (e) => {
+  titlebar?.addEventListener("dblclick", (e) => {
     if (e.target.closest("button, input, select, a")) return;
     invoke("win_max").catch(() => {});
   });
 
-  bus.on("nav", ({ view }) => {
+  bus.on("nav", ({ view, ...detail }) => {
+    if (view === "settings") return openSettings();
+    if (view === "sync") return openSettings("sync");
     state.view = view;
-    renderView(view);
+    renderView(view, detail);
   });
   bus.on("route", ({ view }) => applyNav(view));
   bus.on("library:refresh", () => {
@@ -244,8 +219,21 @@ function bindShell() {
       flushReader();
     } catch {}
   });
+  state.appFocused = document.hasFocus();
+  window.addEventListener("focus", () => {
+    state.appFocused = true;
+  });
+  window.addEventListener("blur", () => {
+    state.appFocused = false;
+    flushReader();
+  });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushReader();
+    if (document.visibilityState === "hidden") {
+      state.appFocused = false;
+      flushReader();
+    } else {
+      state.appFocused = document.hasFocus();
+    }
   });
 
   listen("tray::continue", () => {
@@ -271,8 +259,8 @@ function bindShell() {
   });
 
   listen("btnd-finished", () => {
-    toast("BTND 更新结束，正在刷新", "ok", 2600);
-    refreshBtndShelf();
+    toast("番茄书库已完成更新", "ok", 2600);
+    refreshBtndShelf(true);
   });
 
   document.addEventListener("contextmenu", (e) => {
@@ -309,9 +297,9 @@ function onGlobalKey(e) {
       return;
     }
   }
-  if (mod && ["1", "2", "3", "4", "5", "6", "7", "8"].includes(e.key)) {
+  if (mod && ["1", "2", "3", "4", "5", "6"].includes(e.key)) {
     e.preventDefault();
-    const target = ["library", "reader", "notes", "excerpts", "stats", "sync", "ai", "settings"][Number(e.key) - 1];
+    const target = ["library", "notes", "excerpts", "stats", "ai", "settings"][Number(e.key) - 1];
     navigate(target);
   }
 }
@@ -341,10 +329,12 @@ async function boot() {
   try {
     const [data] = await Promise.all([invoke("bootstrap"), delay(140)]);
     state.settings = { ...DEFAULTS, ...(data.settings || {}) };
+    state.settings.writingMode = "horizontal";
     state.library = data.library || [];
     state.stats = data.stats || { days: {}, slots: {} };
     state.fonts = data.fonts || [];
-    state.version = data.version || APP_VERSION;
+    state.systemFonts = data.systemFonts || [];
+    state.version = APP_VERSION;
     state.unlocked = false;
     state.dataDir = data.dataDir || "";
     applyAppearance();
@@ -378,9 +368,9 @@ async function boot() {
     bootEl.innerHTML = `<div class="boot-mark" style="opacity:.6">
       <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="14" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M20 12v9m0 5v.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
     </div>
-    <div class="boot-name" style="font-size:22px">书库没有打开</div>
+    <div class="boot-name" style="font-size:22px">启动失败</div>
     <div class="boot-sub" style="max-width:420px;text-align:center;line-height:1.9;letter-spacing:0">${String(e?.message || e)}</div>
-    <button class="btn" style="margin-top:22px" onclick="location.reload()">重新尝试</button>`;
+    <button class="btn" style="margin-top:22px" onclick="location.reload()">重试</button>`;
   }
 }
 

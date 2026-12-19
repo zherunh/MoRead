@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod btnd;
+mod rss;
 mod commands;
 mod dav;
 mod fonts;
@@ -21,6 +22,7 @@ static INSTANCE_MUTEX: AtomicIsize = AtomicIsize::new(0);
 
 pub struct AppState {
     pub data_dir: std::sync::RwLock<PathBuf>,
+    pub temp_dir: std::sync::RwLock<PathBuf>,
     pub settings: Mutex<Settings>,
     pub library: Mutex<Vec<Book>>,
     pub content_cache: Mutex<Option<(String, Arc<BookContent>)>>,
@@ -36,12 +38,61 @@ impl AppState {
     pub fn dir(&self) -> PathBuf {
         self.data_dir.read().map(|p| p.clone()).unwrap_or_default()
     }
+    pub fn temp(&self) -> PathBuf {
+        self.temp_dir.read().map(|p| p.clone()).unwrap_or_default()
+    }
 }
 
-pub fn default_data_dir(app: &AppHandle) -> PathBuf {
+/// 旧的默认数据目录（%APPDATA%\com.moread.desktop）
+pub fn old_data_dir(app: &AppHandle) -> PathBuf {
     app.path()
         .app_data_dir()
         .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+fn dir_writable(dir: &Path) -> bool {
+    if std::fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(".write-test");
+    if std::fs::write(&probe, b"1").is_err() {
+        return false;
+    }
+    let _ = std::fs::remove_file(&probe);
+    true
+}
+
+fn exe_dir() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    exe.parent().map(|p| p.to_path_buf())
+}
+
+/// 程序所在目录 / user；不可写时退回旧的 AppData 目录。
+pub fn default_data_dir(app: &AppHandle) -> PathBuf {
+    if let Some(dir) = exe_dir() {
+        let user = dir.join("user");
+        if dir_writable(&user) {
+            return user;
+        }
+    }
+    old_data_dir(app)
+}
+
+/// 程序所在目录 / temp；不可写时退回 LocalAppData\com.moread.desktop\temp。
+pub fn resolve_temp_dir() -> PathBuf {
+    if let Some(dir) = exe_dir() {
+        let temp = dir.join("temp");
+        if dir_writable(&temp) {
+            return temp;
+        }
+    }
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("com.moread.desktop")
+        .join("temp");
+    let _ = std::fs::create_dir_all(&base);
+    base
 }
 
 fn pointer_path(app: &AppHandle) -> PathBuf {
@@ -50,18 +101,26 @@ fn pointer_path(app: &AppHandle) -> PathBuf {
 
 pub fn resolve_data_dir(app: &AppHandle) -> PathBuf {
     let default = default_data_dir(app);
-    if let Ok(text) = std::fs::read_to_string(pointer_path(app)) {
-        let p = PathBuf::from(text.trim());
-        if !text.trim().is_empty() && p.exists() && p.is_dir() {
-            return p;
+    let old = old_data_dir(app);
+    if default != old {
+        // 首次改用 user 目录时，把旧的 AppData 数据搬过来。
+        if !default.join("settings.json").exists() && old.join("settings.json").exists() {
+            let _ = crate::commands::copy_dir_all(&old, &default);
+            let _ = std::fs::remove_file(default.join("data_dir.txt"));
+        }
+    }
+    for pointer in [pointer_path(app), old.join("data_dir.txt")] {
+        if let Ok(text) = std::fs::read_to_string(&pointer) {
+            let p = PathBuf::from(text.trim());
+            if !text.trim().is_empty() && p.exists() && p.is_dir() {
+                return p;
+            }
         }
     }
     // 便携模式：exe 同目录放一个 moread.portable 空文件即可把数据放在 MoReadData。
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            if dir.join("moread.portable").exists() {
-                return dir.join("MoReadData");
-            }
+    if let Some(dir) = exe_dir() {
+        if dir.join("moread.portable").exists() {
+            return dir.join("MoReadData");
         }
     }
     default
@@ -126,6 +185,15 @@ pub fn apply_boss_key(app: &AppHandle, accel: &str) -> Result<(), String> {
         gs.register(sc).map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// 释放工作集，降低后台常驻内存。
+pub fn trim_memory() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
+        SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
 }
 
 pub fn persist_window(app: &AppHandle) {
@@ -319,6 +387,12 @@ pub fn run() {
         }
     }));
 
+    // WebView2 缓存放进程序目录下的 temp，避免写进系统盘用户目录。
+    let temp_dir = resolve_temp_dir();
+    let _ = std::fs::create_dir_all(temp_dir.join("cache"));
+    let _ = std::fs::create_dir_all(temp_dir.join("WebView2"));
+    std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", temp_dir.join("WebView2"));
+
     let builder = tauri::Builder::default()
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -332,13 +406,14 @@ pub fn run() {
         .register_uri_scheme_protocol("book", |ctx, request| {
             serve_book(ctx.app_handle(), &request)
         })
-        .setup(|app| {
+        .setup(move |app| {
             let data_dir = resolve_data_dir(app.handle());
             store::ensure_dirs(&data_dir).expect("cannot create data dir");
             let settings = store::load_settings(&data_dir);
             let library = store::load_library(&data_dir);
             app.manage(AppState {
                 data_dir: std::sync::RwLock::new(data_dir),
+                temp_dir: std::sync::RwLock::new(temp_dir.clone()),
                 settings: Mutex::new(settings.clone()),
                 library: Mutex::new(library),
                 content_cache: Mutex::new(None),
@@ -347,6 +422,8 @@ pub fn run() {
                 unlocked: std::sync::atomic::AtomicBool::new(false),
             });
             crate::commands::restore_window(app.handle());
+            // 启动时先创建隐藏的小窗，点击时只做显示，避免运行期创建 WebView 卡顿或失败。
+            // 启动时先创建隐藏的小窗，点击时只做显示，避免运行期创建 WebView 卡顿或失败。
             let _ = crate::commands::ensure_mini_window(app.handle());
             let _ = apply_boss_key(app.handle(), &settings.boss_key);
             build_tray(app)?;
@@ -380,6 +457,7 @@ pub fn run() {
                 if window.label() == "mini" {
                     return;
                 }
+                crate::trim_memory();
                 let app = window.app_handle();
                 let auto = app
                     .state::<AppState>()
@@ -398,6 +476,7 @@ pub fn run() {
             commands::ui_ready,
             commands::save_settings,
             commands::list_fonts,
+            commands::list_system_fonts,
             commands::read_font,
             commands::pick_fonts,
             commands::remove_font,
@@ -407,6 +486,8 @@ pub fn run() {
             commands::remove_book,
             commands::open_book,
             commands::get_chapter,
+            commands::reader_closed,
+            commands::factory_reset,
             commands::update_progress,
             commands::add_bookmark,
             commands::remove_bookmark,
@@ -469,6 +550,10 @@ pub fn run() {
             commands::ai_config_get,
             commands::ai_config_set,
             commands::open_external,
+        rss::rss_feeds,
+        rss::rss_add_feed,
+        rss::rss_remove_feed,
+        rss::rss_fetch,
             commands::tray_set_enabled,
             commands::copy_png_to_clipboard
         ]);

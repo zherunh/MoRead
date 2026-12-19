@@ -74,28 +74,43 @@
   color-scheme: light;
 }
 
-/* 纸书主题：温热纸感，阴影收敛 */
+/* 纸质主题：StyleKit「自然有机风」(natural-organic)
+   暖白纸面 + 亚麻色块 + 树皮棕主色 + 鼠尾草绿激活色 + 陶土色点缀
+   大圆角、无浮雕、低对比柔和阴影、纸纹颗粒 */
 [data-theme="paper"] {
-  --bg: #F3EDE2;
-  --bg-deep: #EAE2D4;
-  --surface: #F6F1E7;
-  --surface-2: #FBF7EF;
-  --sunken: #EFE8DB;
-  --ink: #2B2622;
-  --ink-2: #5C5348;
-  --faint: #8C8173;
-  --line: rgba(90, 74, 56, .16);
-  --line-strong: rgba(90, 74, 56, .3);
-  --accent: #9A5B45;
-  --accent-soft: rgba(154, 91, 69, .12);
-  --accent-glow: rgba(154, 91, 69, .28);
-  --hi: rgba(255, 252, 245, .95);
-  --lo: rgba(176, 158, 134, .45);
-  --sh-out: 5px 5px 14px var(--lo), -6px -6px 14px var(--hi);
-  --sh-out-sm: 3px 3px 8px var(--lo), -3px -3px 8px var(--hi);
-  --sh-in: inset 3px 3px 7px var(--lo), inset -3px -3px 7px var(--hi);
-  --sh-in-sm: inset 2px 2px 4px var(--lo), inset -2px -2px 4px var(--hi);
-  --sh-float: 12px 16px 38px rgba(90, 72, 52, .18), -6px -6px 18px rgba(255, 252, 245, .8);
+  --paper-cream: #FAF6F1;
+  --paper-linen: #E9E0D4;
+  --paper-bark: #5C4033;
+  --paper-sage: #8B9D77;
+  --paper-clay: #D4A373;
+
+  --bg: #FAF6F1;
+  --bg-deep: #F1E9DE;
+  --surface: #FAF6F1;
+  --surface-2: #FFFDF9;
+  --sunken: #EFE7DC;
+  --ink: #3B2F27;
+  --ink-2: #6B5B4E;
+  --faint: #9A8B7C;
+  --line: rgba(92, 64, 51, .14);
+  --line-strong: rgba(92, 64, 51, .28);
+
+  --accent: #5C4033;
+  --accent-ink: #FFFCF7;
+  --accent-soft: rgba(139, 157, 119, .18);
+  --accent-glow: rgba(92, 64, 51, .18);
+
+  --hi: rgba(255, 253, 249, .9);
+  --lo: rgba(92, 64, 51, .1);
+  --sh-out: 0 2px 12px rgba(92, 64, 51, .07);
+  --sh-out-sm: 0 1px 5px rgba(92, 64, 51, .08);
+  --sh-in: inset 0 0 0 1px var(--line);
+  --sh-in-sm: inset 0 0 0 1px var(--line);
+  --sh-float: 0 20px 48px rgba(92, 64, 51, .16);
+
+  --r-card: 32px;
+  --r-ctl: 20px;
+  --r-sm: 14px;
   color-scheme: light;
 }
 
@@ -124,7 +139,7 @@
   color-scheme: light;
 }
 
-/* 夜间：同一套浮雕逻辑，只是底色压深 */
+/* 夜间：所有主题统一遵循全局风格 */
 [data-mode="dark"] {
   --bg: #1B1F27;
   --bg-deep: #161A21;
@@ -144,16 +159,6 @@
   --sh-in-sm: inset 2px 2px 5px var(--lo), inset -2px -2px 4px var(--hi);
   --sh-float: 18px 22px 54px rgba(0, 0, 0, .55), -6px -6px 18px rgba(255, 255, 255, .04);
   color-scheme: dark;
-}
-[data-theme="paper"][data-mode="dark"] {
-  --bg: #221F1C;
-  --bg-deep: #1C1A17;
-  --surface: #262320;
-  --surface-2: #2B2724;
-  --sunken: #1F1C1A;
-  --ink: #EFE7DA;
-  --ink-2: #BBAF9E;
-  --faint: #8B8172;
 }
 [data-theme="minimal"][data-mode="dark"] {
   --bg: #111316;
@@ -646,7 +651,18 @@ textarea.input { height: auto; padding: 12px 14px; line-height: 1.8; resize: ver
   gap: 6px;
   padding: 18px 14px 16px;
   border-right: 1px solid var(--line);
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+.rail::-webkit-scrollbar { display: none; }
+.rail-item, .rail-ghost, .rail-foot, .rail-divider { flex-shrink: 0; }
+@media (max-height: 560px) {
+  .rail { padding: 8px 10px; gap: 3px; }
+  .rail-item, .rail-ghost { height: 34px; }
+  .rail-divider { margin: 4px 10px; }
+  .rail-foot { padding-top: 2px; }
+  .rail-toggle { width: 26px; height: 26px; }
 }
 .rail-item,
 .rail-ghost {
@@ -772,9 +788,10 @@ textarea.input { height: auto; padding: 12px 14px; line-height: 1.8; resize: ver
   .dock { display: flex; }
   .main { padding-bottom: 108px; }
   .search-pill .kbd { display: none; }
-  .dock { bottom: 10px; padding: 7px; }
-  .dock button { width: 52px; }
-  .dock button small { font-size: 9px; opacity: .82; }
+  .dock { bottom: 10px; padding: 6px; gap: 2px; max-width: calc(100% - 12px); overflow-x: auto; scrollbar-width: none; }
+  .dock::-webkit-scrollbar { display: none; }
+  .dock button { width: 46px; flex: 0 0 auto; }
+  .dock button small { font-size: 9px; opacity: .82; white-space: nowrap; }
   .brand-sub { display: none; }
   .tb-crumb { display: none; }
 }
@@ -872,7 +889,6 @@ textarea.input { height: auto; padding: 12px 14px; line-height: 1.8; resize: ver
   box-shadow: var(--sh-float);
   font-size: 12px;
   color: var(--ink);
-  backdrop-filter: blur(14px);
   animation: toastIn .32s var(--ease-out);
   max-width: min(560px, 86vw);
 }
@@ -962,3 +978,232 @@ textarea.input { height: auto; padding: 12px 14px; line-height: 1.8; resize: ver
 /* 阅读器有自己的进度与翻页控件，竖屏时不再叠一层全局 dock。 */
 .app:has(#reader) .dock { display: none; }
 
+
+/* ==========================================================================
+   纸质主题 · 自然有机风（natural-organic）组件适配
+   仅作用于 [data-theme="paper"]，新拟态与简约主题保持原样。
+   ========================================================================== */
+[data-theme="paper"] body::before {
+  background:
+    radial-gradient(920px 600px at 6% -12%, rgba(212, 163, 115, .22), transparent 62%),
+    radial-gradient(820px 560px at 104% 110%, rgba(139, 157, 119, .2), transparent 60%);
+  opacity: 1;
+}
+[data-theme="paper"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  opacity: .045;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+[data-theme="paper"] .eyebrow {
+  font-family: var(--font-ui);
+  text-transform: none;
+  letter-spacing: .08em;
+  font-size: 11px;
+  color: var(--paper-sage, #8B9D77);
+}
+[data-theme="paper"] h1, [data-theme="paper"] h2, [data-theme="paper"] h3,
+[data-theme="paper"] .display, [data-theme="paper"] .hero-title {
+  font-family: var(--font-display);
+  letter-spacing: .01em;
+}
+[data-theme="paper"] a { color: var(--paper-bark, #5C4033); }
+
+/* 按钮：药丸形、平面色块、悬停加深底色而不是位移 */
+[data-theme="paper"] .btn {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: none;
+  font-weight: 600;
+  transition: background .2s var(--ease), color .2s var(--ease), border-color .2s var(--ease);
+}
+[data-theme="paper"] .btn:hover { background: var(--sunken); box-shadow: none; }
+[data-theme="paper"] .btn:active { transform: none; background: var(--paper-linen, #E9E0D4); box-shadow: none; }
+[data-theme="paper"] .btn.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+  box-shadow: none;
+}
+[data-theme="paper"] .btn.primary:hover {
+  background: color-mix(in srgb, var(--accent) 86%, #fff);
+  box-shadow: none;
+}
+[data-theme="paper"] .btn.primary:active { background: color-mix(in srgb, var(--accent) 78%, #000); box-shadow: none; }
+[data-theme="paper"] .btn.danger { color: #B4472F; border-color: rgba(180, 71, 47, .3); background: var(--surface); }
+[data-theme="paper"] .btn.danger:hover:not(:disabled) { background: rgba(180, 71, 47, .1); }
+[data-theme="paper"] .btn.ghost { background: transparent; border-color: transparent; box-shadow: none; }
+[data-theme="paper"] .btn.ghost:hover { background: var(--sunken); box-shadow: none; }
+
+[data-theme="paper"] .icon-btn {
+  border-radius: 50%;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+}
+[data-theme="paper"] .icon-btn:hover { background: var(--surface-2); color: var(--paper-bark, #5C4033); box-shadow: none; border-color: var(--line); }
+[data-theme="paper"] .icon-btn:active, [data-theme="paper"] .icon-btn.on { background: var(--sunken); box-shadow: none; }
+
+/* 分段控件：选中态用鼠尾草绿 */
+[data-theme="paper"] .seg {
+  background: var(--sunken);
+  border-radius: 999px;
+  box-shadow: none;
+  border: 1px solid var(--line);
+  padding: 4px;
+  gap: 2px;
+}
+[data-theme="paper"] .seg button {
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+[data-theme="paper"] .seg button:hover { color: var(--ink); }
+[data-theme="paper"] .seg button.active {
+  background: var(--paper-sage, #8B9D77);
+  color: #FFFDF9;
+  box-shadow: none;
+}
+[data-theme="paper"] .seg button.active::after { display: none; }
+
+/* 开关：鼠尾草绿 */
+[data-theme="paper"] .switch {
+  background: var(--sunken);
+  box-shadow: none;
+  border: 1px solid var(--line);
+}
+[data-theme="paper"] .switch::after { background: #FFFDF9; box-shadow: 0 1px 3px rgba(92, 64, 51, .22); }
+[data-theme="paper"] .switch.on { background: var(--paper-sage, #8B9D77); border-color: transparent; }
+[data-theme="paper"] .switch.on::after { background: #FFFDF9; }
+
+/* 输入框与下拉框 */
+[data-theme="paper"] .input,
+[data-theme="paper"] .sort-select,
+[data-theme="paper"] input[type="text"],
+[data-theme="paper"] input[type="password"],
+[data-theme="paper"] input[type="number"],
+[data-theme="paper"] select,
+[data-theme="paper"] textarea {
+  border-radius: 20px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+[data-theme="paper"] .input:focus,
+[data-theme="paper"] .sort-select:focus,
+[data-theme="paper"] input:focus,
+[data-theme="paper"] select:focus,
+[data-theme="paper"] textarea:focus {
+  outline: none;
+  border-color: var(--paper-sage, #8B9D77);
+  box-shadow: 0 0 0 3px rgba(139, 157, 119, .22);
+}
+
+/* 卡片、面板与列表 */
+[data-theme="paper"] .panel,
+[data-theme="paper"] .settings-card,
+[data-theme="paper"] .note-card,
+[data-theme="paper"] .stat-card,
+[data-theme="paper"] .book-card,
+[data-theme="paper"] .hero-card,
+[data-theme="paper"] .quote-card {
+  background: var(--surface);
+  border-radius: var(--r-card);
+  box-shadow: var(--sh-out);
+  border: 1px solid rgba(92, 64, 51, .06);
+  transition: background .2s var(--ease), border-color .2s var(--ease);
+}
+[data-theme="paper"] .book-card:hover,
+[data-theme="paper"] .note-card:hover,
+[data-theme="paper"] .theme-card:hover {
+  background: var(--surface-2);
+  border-color: rgba(139, 157, 119, .4);
+  transform: none;
+  box-shadow: var(--sh-out);
+}
+[data-theme="paper"] .theme-card,
+[data-theme="paper"] .note-card,
+[data-theme="paper"] .stat-card,
+[data-theme="paper"] .sync-action,
+[data-theme="paper"] .font-choice,
+[data-theme="paper"] .css-lib-item,
+[data-theme="paper"] .toc-item,
+[data-theme="paper"] .note-row {
+  border-radius: 24px;
+  box-shadow: none;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+}
+[data-theme="paper"] .theme-card.active,
+[data-theme="paper"] .font-choice.active,
+[data-theme="paper"] .css-lib-item.active {
+  border-color: var(--paper-sage, #8B9D77);
+  background: rgba(139, 157, 119, .12);
+  box-shadow: none;
+}
+[data-theme="paper"] .size-chip,
+[data-theme="paper"] .chip,
+[data-theme="paper"] .tag,
+[data-theme="paper"] .pill {
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  box-shadow: none;
+}
+[data-theme="paper"] .size-chip.active,
+[data-theme="paper"] .chip.active {
+  background: var(--paper-sage, #8B9D77);
+  color: #FFFDF9;
+  border-color: transparent;
+}
+[data-theme="paper"] .theme-card .tc-name span { color: var(--paper-sage, #8B9D77); }
+
+/* 侧栏与顶栏 */
+[data-theme="paper"] .rail {
+  background: transparent;
+  border-right: 1px solid var(--line);
+  box-shadow: none;
+}
+[data-theme="paper"] .rail-item.active {
+  background: rgba(139, 157, 119, .16);
+  color: var(--paper-bark, #5C4033);
+  box-shadow: none;
+  border-radius: 999px;
+}
+[data-theme="paper"] .rail-item.active .rail-ico { color: var(--paper-bark, #5C4033); }
+[data-theme="paper"] .rail-item.active::before { background: var(--paper-sage, #8B9D77); }
+[data-theme="paper"] .rail-item:hover,
+[data-theme="paper"] .rail-ghost:hover {
+  background: rgba(139, 157, 119, .1);
+  box-shadow: none;
+  border-radius: 999px;
+}
+[data-theme="paper"] .rail-item,
+[data-theme="paper"] .rail-ghost { border-radius: 999px; }
+
+/* 浮层：大圆角、柔和阴影 */
+[data-theme="paper"] .modal,
+[data-theme="paper"] .quick-sheet,
+[data-theme="paper"] .settings-window,
+[data-theme="paper"] .palette,
+[data-theme="paper"] .drawer,
+[data-theme="paper"] .toast {
+  border-radius: 32px;
+  background: var(--surface);
+  border: 1px solid rgba(92, 64, 51, .08);
+  box-shadow: var(--sh-float);
+}
+[data-theme="paper"] .toast { border-radius: 999px; }
+[data-theme="paper"] .scrim { background: rgba(92, 64, 51, .18); }
+
+/* 进度条、滑块与强调色块 */
+[data-theme="paper"] input[type="range"] { accent-color: var(--paper-sage, #8B9D77); }
+[data-theme="paper"] ::selection { background: rgba(139, 157, 119, .28); color: var(--ink); }
+[data-theme="paper"] .eyebrow,
+[data-theme="paper"] .tb-meta { color: var(--paper-sage, #8B9D77); }
+[data-theme="paper"] .tb-dot { background: var(--paper-sage, #8B9D77); }

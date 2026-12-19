@@ -340,36 +340,55 @@ fn parse_updates(v: &Value) -> Vec<BtndUpdate> {
                     .to_string()
             };
             let n = |k: &str| r.get(k).and_then(|x| x.as_i64()).unwrap_or(0);
+            let book_id = match r.get("book_id") {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Number(n)) => n.to_string(),
+                _ => String::new(),
+            };
+            let remote_total = n("remote_total");
+            let local_total = n("local_total");
+            let mut new_count = n("new_count");
+            if new_count <= 0 && remote_total > local_total {
+                new_count = remote_total - local_total;
+            }
             BtndUpdate {
-                book_id: match r.get("book_id") {
-                    Some(Value::String(s)) => s.clone(),
-                    Some(Value::Number(n)) => n.to_string(),
-                    _ => String::new(),
-                },
+                book_id,
                 book_name: {
                     let name = s("book_name");
                     if name.is_empty() { s("title") } else { name }
                 },
                 folder: s("folder"),
-                new_count: n("new_count"),
-                remote_total: n("remote_total"),
-                local_total: n("local_total"),
+                new_count,
+                remote_total,
+                local_total,
                 ignored: r.get("is_ignored").and_then(|x| x.as_bool()).unwrap_or(false),
                 matched_path: String::new(),
             }
         })
-        .filter(|u| !u.book_id.is_empty())
+        .filter(|u| !u.book_id.is_empty() && !u.ignored)
         .collect()
 }
 
+/// 触发更新扫描并等待扫描结束。BetterTND 的 `/api/updates?start=true` 是异步的，
+/// 第一次返回通常运行中且 updates 为空，必须轮询到 running=false 才能拿到结果。
 pub fn updates(port: u16) -> Result<Vec<BtndUpdate>, String> {
-    let v = get_json(port, "/api/updates?start=true")?;
+    let mut v = get_json(port, "/api/updates?start=true")?;
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        let running = v.get("running").and_then(|x| x.as_bool()).unwrap_or(false);
+        if !running || Instant::now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(900));
+        v = get_json(port, "/api/updates?start=false")?;
+    }
     Ok(parse_updates(&v))
 }
 
 fn parse_jobs(v: &Value) -> Vec<BtndJob> {
     let rows = v
-        .get("jobs")
+        .get("items")
+        .or_else(|| v.get("jobs"))
         .and_then(|j| j.as_array())
         .cloned()
         .unwrap_or_default();
@@ -392,23 +411,49 @@ fn parse_jobs(v: &Value) -> Vec<BtndJob> {
                 _ => String::new(),
             };
             let p = j.get("progress").cloned().unwrap_or(Value::Null);
-            let total = p.get("total").and_then(|x| x.as_f64()).unwrap_or(0.0);
-            let done = p
-                .get("downloaded")
-                .or_else(|| p.get("done"))
+            let total = p
+                .get("chapter_total")
                 .and_then(|x| x.as_f64())
                 .unwrap_or(0.0);
-            let percent = p
-                .get("percent")
+            let done = p
+                .get("saved_chapters")
                 .and_then(|x| x.as_f64())
-                .unwrap_or_else(|| if total > 0.0 { (done / total) * 100.0 } else { 0.0 });
+                .unwrap_or(0.0);
+            let state = s("state");
+            let percent = if state == "done" {
+                100.0
+            } else if let Some(v) = p.get("percent").and_then(|x| x.as_f64()) {
+                v
+            } else if total > 0.0 {
+                (done / total) * 100.0
+            } else {
+                0.0
+            };
+            let mut stage = s("stage");
+            if stage.is_empty() {
+                stage = match state.as_str() {
+                    "queued" => "等待开始".into(),
+                    "running" => "下载正文".into(),
+                    "done" => "已完成".into(),
+                    "failed" => {
+                        let err = p.get("error").and_then(|x| x.as_str()).unwrap_or("");
+                        if err.is_empty() { "下载失败".into() } else { err.to_string() }
+                    }
+                    "canceled" | "cancelled" => "已取消".into(),
+                    _ => state.clone(),
+                };
+            }
+            let book_name = {
+                let name = s("book_name");
+                if name.is_empty() { s("title") } else { name }
+            };
             BtndJob {
                 id,
-                state: s("state"),
-                stage: s("stage"),
+                state,
+                stage,
                 percent: percent.clamp(0.0, 100.0),
                 book_id,
-                book_name: s("book_name"),
+                book_name,
             }
         })
         .collect()

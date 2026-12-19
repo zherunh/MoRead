@@ -23,19 +23,17 @@ function logHtml() {
 }
 
 export function renderSync(container) {
-  const s = state.settings;
-  container.innerHTML = `<section class="view sync-view">
-    <header class="view-head">
-      <div>
-        <p class="eyebrow">SYNC · 云端</p>
-        <h1 class="display">同步</h1>
-      </div>
-      <div class="lede" style="max-width:300px;text-align:right">书与笔记，跟着你走。<br>任何支持 WebDAV 的网盘都可以。</div>
-    </header>
+  container.innerHTML = `<section class="view sync-view"><div class="sync-panel"></div></section>`;
+  renderSyncPanel(container.querySelector(".sync-panel"));
+}
 
-    <div class="sync-grid">
+/** 设置弹窗里的「同步」页：只渲染内容，不带头部。 */
+export function renderSyncPanel(container) {
+  if (!container) return;
+  const s = state.settings;
+  container.innerHTML = `
       <section class="panel">
-        <div class="panel-head"><h2>连接</h2><p>坚果云、Nextcloud、Synology、Alist…</p></div>
+        <div class="panel-head"><h2>连接</h2><p>支持坚果云、Nextcloud、群晖等 WebDAV 服务。</p></div>
         <div class="field">
           <label>服务器地址</label>
           <input class="input" id="davUrl" placeholder="https://dav.jianguoyun.com/dav/" value="${escapeHtml(s.davUrl)}" spellcheck="false">
@@ -60,7 +58,7 @@ export function renderSync(container) {
       </section>
 
       <section class="panel">
-        <div class="panel-head"><h2>手动同步</h2><p>三选一，或者让它在后台自动发生。</p></div>
+        <div class="panel-head"><h2>手动同步</h2><p>选择一种同步方式。</p></div>
         <div class="sync-buttons">
           <button class="sync-action" data-mode="upload">
             <span class="sa-icon">${icon("upload")}</span>
@@ -80,19 +78,19 @@ export function renderSync(container) {
         </div>
         <div class="sync-log" id="syncLog">${logHtml()}</div>
       </section>
-    </div>
 
-    <section class="panel" style="margin-top:20px">
-      <div class="panel-head"><h2>云端会存下什么</h2><p>所有内容都在你自己的网盘里，墨悦没有服务器。</p></div>
+    <section class="panel">
+      <div class="panel-head"><h2>云端保存内容</h2><p>数据保存在你的网盘里，墨悦不提供服务器。</p></div>
       <div class="sync-files">
-        <div class="sync-file"><b>library.json</b><span>书库、阅读进度、书签与划线笔记</span></div>
-        <div class="sync-file"><b>settings.json</b><span>排版与偏好（密码会被清除，不会上传）</span></div>
+        <div class="sync-file"><b>library.json</b><span>书库、阅读进度、书签与笔记</span></div>
+        <div class="sync-file"><b>settings.json</b><span>排版与偏好（密码不会上传）</span></div>
         <div class="sync-file"><b>stats.json</b><span>每日阅读时长，按日期取较大值合并</span></div>
         <div class="sync-file"><b>books/*.zip</b><span>书籍正文、封面与插图（可选）</span></div>
       </div>
-      <div class="settings-note" style="margin-top:12px">冲突策略：同一本书以 <code>updatedAt</code> 较新的版本为准；阅读统计逐日取最大值，不会因为同步丢失。</div>
-    </section>
-  </section>`;
+      <div class="settings-note" style="margin-top:12px">冲突处理：同一本书以更新时间较新的版本为准；阅读统计逐日取最大值。</div>
+    </section>`;
+
+  container.querySelectorAll(".sync-grid, .sync-panel > .panel").forEach((el) => el.classList.add("sync-panel-item"));
 
   const persist = () => {
     s.davUrl = document.getElementById("davUrl").value.trim();
@@ -114,7 +112,7 @@ export function renderSync(container) {
   });
 
   const setBusy = (busy, label) => {
-    document.querySelectorAll(".sync-action, #btnTest").forEach((b) => (b.disabled = busy));
+    container.querySelectorAll(".sync-action, #btnTest").forEach((b) => (b.disabled = busy));
     const st = document.getElementById("syncState");
     if (st) {
       st.textContent = label || (busy ? "连接中…" : "就绪");
@@ -143,7 +141,7 @@ export function renderSync(container) {
     }
   });
 
-  document.querySelectorAll(".sync-action").forEach((btn) =>
+  container.querySelectorAll(".sync-action").forEach((btn) =>
     btn.addEventListener("click", async () => {
       persist();
       const mode = btn.dataset.mode;

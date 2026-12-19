@@ -1,6 +1,6 @@
 // 官方 AI 问答 · 配置保存在本机 ai-config.json；只有发送时上下文才离开设备。
 import { invoke } from "./api.js";
-import { bindDocs, docsButton, openDocs } from "./docs.js";
+import { go } from "./bus.js";
 import { icon } from "./icons.js";
 import { dateKey, state } from "./store.js";
 import { escapeHtml, toast } from "./ui.js";
@@ -66,6 +66,8 @@ const DEFAULT_CFG = {
   sendBookmarks: true,
   sendReadingTime: true,
   sendChapter: false,
+  selfName: "墨悦助手",
+  userName: "读者",
 };
 
 let cfg = { ...DEFAULT_CFG };
@@ -389,7 +391,7 @@ async function ask(question, selection = "") {
         {
           role: "system",
           content:
-            "你是墨悦阅读器里的读书助手。回答要克制、准确，优先依据用户提供的书籍上下文；" +
+            `你是“${String(cfg.selfName || "墨悦助手").trim() || "墨悦助手"}”，墨悦阅读器里的读书助手，称呼用户为“${String(cfg.userName || "读者").trim() || "读者"}”。回答要克制、准确，优先依据用户提供的书籍上下文；` +
             "上下文没有的信息不要编造，可以说明不确定。用简体中文回答，引用原文时用「」。",
         },
         {
@@ -506,53 +508,20 @@ export function renderAi(container) {
   container.innerHTML = `<section class="view ai-view">
     <header class="ai-head">
       <div>
-        <p class="eyebrow">AI READER · 共读</p>
+        <p class="eyebrow">AI 问答</p>
         <h1 class="display">AI 问答</h1>
         <p class="ai-lede">让 AI 带着这本书的划线与书签回答你。密钥留在本机，上下文只在发送时离开。</p>
       </div>
       <div class="ai-head-actions">
-        ${docsButton("使用文档", "btn sm")}
         <button class="btn sm" data-ai="clear">${icon("trash")}清空对话</button>
       </div>
     </header>
     <div class="ai-shell">
       <aside class="ai-side">
         <section class="ai-panel">
-          <h3>服务商</h3>
-          <div class="ai-field">
-            <label>接口</label>
-            <select id="aiProvider">
-              ${Object.entries(PROVIDERS)
-                .map(([key, value]) => `<option value="${key}">${value.label}</option>`)
-                .join("")}
-            </select>
-          </div>
-          <div class="ai-field">
-            <label>接口地址</label>
-            <input id="aiBase" placeholder="https://…/v1" spellcheck="false">
-          </div>
-          <div class="ai-field">
-            <label>模型</label>
-            <input id="aiModel" placeholder="模型名" spellcheck="false">
-          </div>
-          <div class="ai-field">
-            <label>API Key</label>
-            <input id="aiKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false">
-          </div>
-          <div class="ai-row">
-            <button class="btn sm primary" data-ai="save">保存配置</button>
-            <button class="btn sm" data-ai="test">测试连接</button>
-          </div>
-          <div id="aiStatus" class="ai-status"></div>
-          <button class="ai-link" data-ai="keys"></button>
-        </section>
-        <section class="ai-panel">
-          <h3>带给 AI 的上下文</h3>
-          <label class="ai-check"><input type="checkbox" id="aiHl"> 最近 8 条划线</label>
-          <label class="ai-check"><input type="checkbox" id="aiBm"> 最近 6 条书签</label>
-          <label class="ai-check"><input type="checkbox" id="aiTime"> 本书与今日阅读时长</label>
-          <label class="ai-check"><input type="checkbox" id="aiChapter"> 当前章节节选（约 3000 字）</label>
-          <p class="ai-priv">书籍文件不会上传；只有上面勾选的内容会随请求发送。<br>公共电脑上建议用完清空 Key。</p>
+          <h3>AI 设置</h3>
+          <p class="ai-priv">服务商、接口地址、模型、API Key、AI 自称与对你的称呼均可在「设置 → AI」中修改。</p>
+          <button class="btn sm" data-ai="openSettings">${icon("settings")}打开 AI 设置</button>
         </section>
         <section class="ai-panel">
           <h3>当前书目</h3>
@@ -577,7 +546,6 @@ export function renderAi(container) {
     </div>
   </section>`;
 
-  bindDocs(container);
   fillForm();
   pagePainter = paintPage;
   ensureConfig().then(() => {
@@ -641,11 +609,13 @@ export function renderAi(container) {
         } catch {
           toast("复制失败", "err", 1800);
         }
+      } else if (act === "openSettings") {
+        go("settings");
+        setTimeout(() => document.querySelector('#settingsNav [data-stab="ai"]')?.click(), 80);
       } else if (act === "docs") {
-        openDocs();
+        return;
       } else if (act === "keys") {
-        const site = provider().site;
-        if (site) openDocs(site);
+        return;
       }
     })
   );
@@ -668,6 +638,118 @@ export function renderAi(container) {
   });
 
   refresh();
+}
+
+export async function renderAiSettings(container) {
+  if (!container) return;
+  try {
+    await ensureConfig();
+  } catch {}
+  if (!document.body.contains(container)) return;
+  const s = (v) => escapeHtml(String(v ?? ""));
+  container.innerHTML = `
+  <section class="panel">
+    <div class="panel-head"><h2>服务商与模型</h2><p>密钥保存在本机 ai-config.json，只有发送请求时才会离开设备。</p></div>
+    <div class="row"><div><div class="row-label">服务商</div><div class="row-sub">选择预设或自定义兼容接口</div></div>
+      <select class="sort-select" id="setAiProvider">
+        ${Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}" ${cfg.provider === k ? "selected" : ""}>${v.label}</option>`).join("")}
+      </select>
+    </div>
+    <div class="row"><div><div class="row-label">接口地址</div><div class="row-sub">OpenAI 兼容地址</div></div>
+      <input class="input" id="setAiBase" value="${s(cfg.baseUrl || provider().base)}" placeholder="https://…/v1" spellcheck="false">
+    </div>
+    <div class="row"><div><div class="row-label">模型</div><div class="row-sub">填写服务商提供的模型名</div></div>
+      <input class="input" id="setAiModel" value="${s(cfg.model || provider().model)}" placeholder="模型名" spellcheck="false">
+    </div>
+    <div class="row"><div><div class="row-label">API Key</div><div class="row-sub">仅保存在本机；Ollama 可留空</div></div>
+      <input class="input" id="setAiKey" type="password" value="${s(cfg.apiKey || "")}" placeholder="sk-…" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="row"><div><div class="row-label">AI 自称</div><div class="row-sub">AI 在对话中的名字</div></div>
+      <input class="input" id="setAiSelfName" value="${s(cfg.selfName || "墨悦助手")}" placeholder="墨悦助手">
+    </div>
+    <div class="row"><div><div class="row-label">对你的称呼</div><div class="row-sub">AI 如何称呼你</div></div>
+      <input class="input" id="setAiUserName" value="${s(cfg.userName || "读者")}" placeholder="读者">
+    </div>
+    <div class="row"><div><div class="row-label">测试连接</div><div class="row-sub">发送一条最小请求验证配置</div></div>
+      <button class="btn primary" id="setAiTest">测试连接</button>
+    </div>
+    <div class="settings-note" id="setAiStatus"></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>上下文</h2><p>只有勾选的内容会随问题发送，书籍文件不会上传。</p></div>
+    <div class="row"><div><div class="row-label">最近 8 条划线</div><div class="row-sub">带入当前书的划线</div></div><button class="switch ${cfg.sendHighlights ? "on" : ""}" data-aisw="sendHighlights"></button></div>
+    <div class="row"><div><div class="row-label">最近 6 条书签</div><div class="row-sub">带入当前书签</div></div><button class="switch ${cfg.sendBookmarks ? "on" : ""}" data-aisw="sendBookmarks"></button></div>
+    <div class="row"><div><div class="row-label">阅读时长</div><div class="row-sub">本书与今日阅读时长</div></div><button class="switch ${cfg.sendReadingTime ? "on" : ""}" data-aisw="sendReadingTime"></button></div>
+    <div class="row"><div><div class="row-label">当前章节节选</div><div class="row-sub">约 3000 字正文</div></div><button class="switch ${cfg.sendChapter ? "on" : ""}" data-aisw="sendChapter"></button></div>
+    <div class="row"><div><div class="row-label">保存设置</div><div class="row-sub">保存服务商、密钥、称呼与上下文选项</div></div>
+      <button class="btn primary" id="setAiSave">保存</button></div>
+  </section>`;
+
+  const $ = (sel) => container.querySelector(sel);
+  const statusEl = $("#setAiStatus");
+  const setStatus = (text, kind = "") => {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.className = `settings-note ${kind}`;
+  };
+  const collect = () => {
+    cfg.provider = $("#setAiProvider")?.value || "custom";
+    cfg.baseUrl = $("#setAiBase")?.value.trim() || "";
+    cfg.model = $("#setAiModel")?.value.trim() || "";
+    cfg.apiKey = $("#setAiKey")?.value.trim() || "";
+    cfg.selfName = $("#setAiSelfName")?.value.trim() || "墨悦助手";
+    cfg.userName = $("#setAiUserName")?.value.trim() || "读者";
+    for (const key of ["sendHighlights", "sendBookmarks", "sendReadingTime", "sendChapter"]) {
+      const btn = container.querySelector(`[data-aisw="${key}"]`);
+      if (btn) cfg[key] = btn.classList.contains("on");
+    }
+  };
+
+  $("#setAiProvider")?.addEventListener("change", (e) => {
+    const p = PROVIDERS[e.target.value];
+    if (!p) return;
+    const baseEl = $("#setAiBase");
+    const modelEl = $("#setAiModel");
+    if (baseEl) baseEl.value = p.base || "";
+    if (modelEl) modelEl.value = p.model || "";
+  });
+  container.querySelectorAll("[data-aisw]").forEach((btn) =>
+    btn.addEventListener("click", () => btn.classList.toggle("on"))
+  );
+  $("#setAiSave")?.addEventListener("click", async () => {
+    collect();
+    try {
+      await saveConfig();
+      setStatus("设置已保存。", "ok");
+      toast("AI 设置已保存", "ok", 2000);
+    } catch (e) {
+      setStatus(`保存失败：${e?.message || e}`, "err");
+      toast(String(e?.message || e), "err", 3200);
+    }
+  });
+  $("#setAiTest")?.addEventListener("click", async () => {
+    const snapshot = JSON.stringify(cfg);
+    collect();
+    if (!baseUrl() || !modelName()) {
+      setStatus("先填写接口地址与模型。", "err");
+      return;
+    }
+    if (!cfg.apiKey && cfg.provider !== "ollama") {
+      setStatus("先填写 API Key。", "err");
+      return;
+    }
+    setStatus("正在测试连接…");
+    try {
+      await callApi({ model: modelName(), max_tokens: 8, messages: [{ role: "user", content: "只回复：好" }] }, 30000);
+      await saveConfig();
+      setStatus("连接正常，设置已保存。", "ok");
+      toast("连接正常", "ok", 2200);
+    } catch (e) {
+      Object.assign(cfg, JSON.parse(snapshot));
+      setStatus(`连接失败：${e?.message || e}`, "err");
+      toast(`连接失败：${e?.message || e}`, "err", 4200);
+    }
+  });
 }
 
 function closeBubble() {
@@ -727,7 +809,8 @@ export function openAiBubble({ text = "", rect = null } = {}) {
   layer.querySelector("[data-ai-bubble='close']")?.addEventListener("click", closeBubble);
   layer.querySelector("[data-ai-bubble='config']")?.addEventListener("click", () => {
     closeBubble();
-    document.querySelector('.rail-item[data-nav="ai"]')?.click();
+    go("settings");
+    setTimeout(() => document.querySelector('#settingsNav [data-stab="ai"]')?.click(), 80);
   });
   const input = layer.querySelector("#aiBubbleInput");
   layer.querySelector("[data-ai-bubble='send']")?.addEventListener("click", async () => {

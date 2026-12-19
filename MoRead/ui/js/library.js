@@ -1,5 +1,5 @@
 import { invoke } from "./api.js";
-import { go } from "./bus.js";
+import { go, bus } from "./bus.js";
 import { bindDocs, docsButton } from "./docs.js";
 import { icon } from "./icons.js";
 import { openReader } from "./reader.js";
@@ -12,6 +12,7 @@ import {
   fmtRelative,
   lastReadBook,
   percent,
+  saveSettings,
   state,
   upsertBook,
   removeBookLocal,
@@ -32,6 +33,57 @@ const FILTERS = [
   { id: "finished", label: "读完" },
   { id: "favorite", label: "收藏" },
 ];
+
+let rssFeeds = [];
+let rssFeedsLoaded = false;
+
+function hostOf(url = "") {
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch {
+    return "";
+  }
+}
+
+function newspaperList() {
+  if (state.filter !== "all") return [];
+  const q = state.query.trim().toLowerCase();
+  let list = rssFeeds.slice();
+  if (q) list = list.filter((f) => (f.title || "").toLowerCase().includes(q) || (f.url || "").toLowerCase().includes(q));
+  return list;
+}
+
+function newsCardMarkup(feed) {
+  const title = feed.title || hostOf(feed.url) || "未命名报纸";
+  const host = hostOf(feed.url);
+  const pal = coverPalette({ title, author: "RSS" });
+  const meta = feed.error ? "更新失败" : feed.lastFetched ? fmtRelative(feed.lastFetched) : "尚未更新";
+  return `<article class="book-card rss-paper-card" data-rss-feed="${escapeHtml(feed.id)}" title="${escapeHtml(feed.url || "")}">
+    <div class="book-cover">
+      <div class="gen-cover" style="--gc-1:${pal.c1};--gc-2:${pal.c2};--gc-3:${pal.c3};--gc-ink:${pal.ink}">
+        <div class="gc-kicker">RSS · 报纸</div>
+        <div class="gc-rule"></div>
+        <div class="gc-title">${escapeHtml(title)}</div>
+        <div class="gc-author">${escapeHtml(host || "订阅源")}</div>
+        <div class="gc-mark">墨悦报刊</div>
+      </div>
+      <span class="book-badge rss-badge">报纸</span>
+      <div class="card-resume">${icon("read")}<span>打开阅读</span></div>
+    </div>
+    <div class="book-info">
+      <h3 title="${escapeHtml(title)}">${escapeHtml(title)}</h3>
+      <p><span class="fmt">RSS</span><i class="dotsep"></i><span>${escapeHtml(meta)}</span></p>
+    </div>
+  </article>`;
+}
+
+bus.on("rss:changed", ({ feeds: list } = {}) => {
+  rssFeeds = Array.isArray(list) ? list : [];
+  rssFeedsLoaded = true;
+  if (state.view === "library" && state.source !== "btnd" && document.getElementById("bookGrid")) {
+    renderLibrary(document.getElementById("main"));
+  }
+});
 
 const SORTS = [
   ["recent", "最近阅读"],
@@ -90,7 +142,9 @@ function listCardMarkup(book) {
 }
 
 function categories() {
-  return [...new Set(state.library.map((b) => (b.category || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
+  const custom = Array.isArray(state.settings?.categories) ? state.settings.categories : [];
+  const used = state.library.map((b) => (b.category || "").trim()).filter(Boolean);
+  return [...new Set([...custom, ...used].map((c) => String(c).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "zh-CN"));
 }
 
 function allTags() {
@@ -162,7 +216,7 @@ function shelfBar() {
     `<button class="chip shelf-chip ${state.filter === id ? "active" : ""} ${extra}" data-filter="${escapeHtml(id)}">${escapeHtml(label)}<span class="num">${filterCount(id)}</span></button>`;
   return `<div class="shelf-bar">
     <div class="shelf-row"><span class="shelf-label">智能</span>${smart.map((s) => chip(s.id, s.label)).join("")}</div>
-    ${cats.length ? `<div class="shelf-row"><span class="shelf-label">分类</span>${cats.map((c) => chip(`cat:${c}`, c)).join("")}</div>` : ""}
+    <div class="shelf-row"><span class="shelf-label">分类</span>${cats.map((c) => chip(`cat:${c}`, c)).join("")}<button class="chip shelf-chip shelf-add" data-newcat="1">${icon("plus")}新建分类</button></div>
     ${tags.length ? `<div class="shelf-row"><span class="shelf-label">标签</span>${tags.map((t) => chip(`tag:${t}`, `#${t}`)).join("")}</div>` : ""}
   </div>`;
 }
@@ -176,14 +230,14 @@ function heroMarkup() {
         <span class="empty-hint">EMPTY SHELF</span>
       </div>
       <div class="hero-copy">
-        <p class="eyebrow">YOUR PRIVATE LIBRARY</p>
-        <h2>让第一本书，住进来</h2>
-        <div class="hero-sub"><span>支持 EPUB / TXT / Markdown / FB2 / HTML</span></div>
-        <div class="hero-meta"><span>本地存储</span><span>·</span><span>不联网也能读</span></div>
-        <button class="btn primary hero-cta" id="heroImport">${icon("plus")}导入第一本书</button>
+        <p class="eyebrow">书架为空</p>
+        <h2>还没有导入书籍</h2>
+        <div class="hero-sub"><span>支持 EPUB、TXT、Markdown、FB2、HTML</span></div>
+        <div class="hero-meta"><span>书籍保存在本机</span><span>·</span><span>无需联网</span></div>
+        <button class="btn primary hero-cta" id="heroImport">${icon("plus")}导入书籍</button>
       </div>
       <div class="hero-side">
-        <div class="hero-quote">“闭门即是深山，读书随处净土。”</div>
+        <div class="hero-quote">导入一本书开始阅读。</div>
       </div>
     </div>`;
   }
@@ -197,7 +251,7 @@ function heroMarkup() {
   return `<div class="hero" id="heroCard" data-id="${book.id}">
     <div class="hero-cover">${coverMarkup(book)}</div>
     <div class="hero-copy">
-      <p class="eyebrow">继续阅读 · CONTINUE</p>
+      <p class="eyebrow">继续阅读</p>
       <h2>${escapeHtml(book.title)}</h2>
       <div class="hero-sub">
         <span>${escapeHtml(book.author || "佚名")}</span><i class="dotsep"></i>
@@ -223,14 +277,14 @@ function emptyMarkup(hasQuery) {
   if (hasQuery) {
     return `<div class="empty">
       <div class="empty-art"><svg viewBox="0 0 120 120"><circle cx="52" cy="52" r="30"/><path d="m74 74 20 20"/><path d="M42 52h20"/></svg></div>
-      <h2>没有找到这本书</h2>
-      <p>换一个书名或作者试试。</p>
+      <h2>没有匹配的书籍</h2>
+      <p>请更换书名或作者关键词。</p>
     </div>`;
   }
   return `<div class="empty">
     <div class="empty-art"><svg viewBox="0 0 120 120"><path d="M22 30c14-4 26-1 38 8v52c-12-9-24-12-38-8V30Z"/><path d="M98 30c-14-4-26-1-38 8v52c12-9 24-12 38-8V30Z"/><path d="M22 30v52M98 30v52"/><path d="M52 32v50M68 32v50"/></svg></div>
-    <h2>书架还空着</h2>
-    <p>把 EPUB、TXT 或 Markdown 拖进窗口，<br>或者从文件夹里选一本。</p>
+    <h2>书架为空</h2>
+    <p>将 EPUB、TXT 或 Markdown 文件拖入窗口，<br>或点击下方按钮选择文件。</p>
     <button class="btn primary" id="emptyImport">${icon("plus")}导入书籍</button>
   </div>`;
 }
@@ -240,15 +294,16 @@ function paintList() {
   if (!wrap) return;
   const isBtnd = state.source === "btnd";
   const list = isBtnd ? btndFiltered() : filtered();
+  const news = isBtnd ? [] : newspaperList();
   const countEl = document.getElementById("libCount");
-  if (countEl) countEl.textContent = String(list.length).padStart(2, "0");
+  if (countEl) countEl.textContent = String(list.length + news.length).padStart(2, "0");
   const grid = document.getElementById("bookGrid");
   if (!grid) return;
-  if (!list.length) {
+  if (!list.length && !news.length) {
     grid.className = "book-grid";
     grid.innerHTML = isBtnd
       ? btndCache.loading
-        ? `<div class="empty"><div class="empty-art">${icon("refresh", "spin")}</div><h2>正在扫描下载目录</h2><p>目录很大时会多花几秒。</p></div>`
+        ? `<div class="empty"><div class="empty-art">${icon("refresh", "spin")}</div><h2>正在读取番茄书库</h2><p>请稍候。</p></div>`
         : btndEmpty()
       : state.library.length
         ? emptyMarkup(Boolean(state.query.trim()) || state.filter !== "all")
@@ -257,9 +312,9 @@ function paintList() {
     return;
   }
   grid.className = `book-grid ${state.layout === "list" ? "list" : ""}`;
-  grid.innerHTML = list
-    .map((b) => (isBtnd ? btndCard(b) : state.layout === "list" ? listCardMarkup(b) : cardMarkup(b)))
-    .join("");
+  grid.innerHTML =
+    list.map((b) => (isBtnd ? btndCard(b) : state.layout === "list" ? listCardMarkup(b) : cardMarkup(b))).join("") +
+    news.map(newsCardMarkup).join("");
 }
 
 function bookMenu(book, x, y) {
@@ -397,8 +452,8 @@ function btndBody() {
       <div class="btnd-info">
         <span class="btnd-tag">TND</span>
         <div>
-          <strong>还没有连上番茄书库</strong>
-          <p class="settings-note">装过 BetterTND（番茄书库）的话，墨悦会自动从注册表找到它；便携版可以手动指定安装目录。书籍仍由 BTND 下载，墨悦只读。</p>
+          <strong>未找到番茄书库</strong>
+          <p class="settings-note">墨悦会自动查找本机安装的番茄书库（BetterTND）；便携版可手动指定安装目录。书籍仍由番茄书库下载。</p>
         </div>
       </div>
       <div class="btnd-acts">
@@ -411,7 +466,7 @@ function btndBody() {
     <div class="btnd-info">
       <span class="btnd-tag">TND</span>
       <div>
-        <strong>${st.running ? "番茄书库在运行" : "已定位番茄书库"}</strong>
+        <strong>${st.running ? "番茄书库运行中" : "已找到番茄书库"}</strong>
         <p class="settings-note" title="${escapeHtml(st.downloads || st.dir)}">${escapeHtml(st.downloads || st.dir)}</p>
       </div>
       <span class="btnd-state ${st.running ? "on" : ""}">${st.running ? "在线" : "待命"}</span>
@@ -431,7 +486,7 @@ function btndBody() {
 
 function btndProgressText() {
   const p = btndCache.progress;
-  if (!p) return "空闲 · 更新由番茄书库执行，完成后自动回到书架";
+  if (!p) return "空闲";
   const stage = p.stage ? `${p.stage}` : "更新中";
   return `${p.bookName || "书籍"} · ${stage} · ${Math.round(p.percent || 0)}%`;
 }
@@ -469,8 +524,8 @@ function btndCard(book) {
 function btndEmpty() {
   return `<div class="empty">
     <div class="empty-art"><svg viewBox="0 0 120 120"><circle cx="60" cy="62" r="34"/><path d="M60 28v-8M60 28c-8-4-14-9-16-13M60 28c8-4 14-9 16-13"/><path d="M46 62h28M46 74h20"/></svg></div>
-    <h2>番茄书库里还没有书</h2>
-    <p>在番茄书库（BetterTND）里下载几本，<br>回到这里点“重新扫描”就能直接读。</p>
+    <h2>番茄书库中没有书籍</h2>
+    <p>请在番茄书库中下载书籍，返回此页会自动显示。</p>
     <button class="btn primary" data-btnd="open">${icon("folder")}打开下载目录</button>
   </div>`;
 }
@@ -478,6 +533,11 @@ function btndEmpty() {
 export async function refreshBtndShelf(force = false) {
   if (btndCache.loading) return;
   btndCache.loading = true;
+  const repaint = () => {
+    if (state.view === "library" && state.source === "btnd" && document.getElementById("bookGrid")) {
+      renderLibrary(document.getElementById("main"));
+    }
+  };
   try {
     const st = await invoke("btnd_status");
     btndCache.status = st;
@@ -488,10 +548,14 @@ export async function refreshBtndShelf(force = false) {
       btndCache.books.forEach((b) => {
         b.importedId = byPath.get(b.path) || "";
       });
-      if (state.settings.btndAutoRefresh !== false) {
+      btndCache.loaded = true;
+      state.btnd.books = btndCache.books;
+      // 先显示书籍列表，再在后台检查更新。
+      repaint();
+      if (state.settings.btndAutoRefresh !== false || force) {
         try {
           btndCache.updates = await invoke("btnd_updates");
-          // 检查更新会按需拉起 BTND，重新取一次状态，避免还显示“待命”。
+          // 检查更新会按需拉起番茄书库，重新取一次状态。
           btndCache.status = await invoke("btnd_status");
           state.btnd.status = btndCache.status;
         } catch {
@@ -500,8 +564,8 @@ export async function refreshBtndShelf(force = false) {
       }
     } else {
       btndCache.books = [];
+      btndCache.loaded = true;
     }
-    btndCache.loaded = true;
     state.btnd.books = btndCache.books;
   } catch (e) {
     btndCache.loaded = false;
@@ -509,9 +573,7 @@ export async function refreshBtndShelf(force = false) {
   } finally {
     btndCache.loading = false;
   }
-  if (state.view === "library" && state.source === "btnd" && document.getElementById("bookGrid")) {
-    renderLibrary(document.getElementById("main"));
-  }
+  repaint();
 }
 
 export function btndProgressUpdate(p) {
@@ -555,7 +617,7 @@ async function checkBtndUpdates() {
     btndCache.updates = list || [];
     const hot = btndCache.updates.filter((u) => (u.newCount || 0) > 0);
     if (!hot.length) {
-      toast("番茄书库里没有新章节", "ok", 2800);
+      toast("没有发现可更新的章节", "ok", 2800);
       if (state.source === "btnd") paintList();
       return;
     }
@@ -572,7 +634,7 @@ async function checkBtndUpdates() {
     </div>`;
     modal({
       title: `番茄书库有 ${hot.length} 本可更新`,
-      message: "更新由番茄书库自己下载，墨悦只负责递请求并在完成后收尾。",
+      message: "更新由番茄书库下载，完成后墨悦会自动刷新书籍。",
       body,
       actions: [{ label: "关闭", value: null }],
     });
@@ -622,13 +684,12 @@ export function renderLibrary(container) {
   container.innerHTML = `<section class="view library-view">
     <header class="lib-head">
       <div>
-        <p class="eyebrow">${isBtnd ? "TOMATO · BETTER TND LIBRARY" : `LIBRARY · ${String(books.length).padStart(2, "0")} VOLUMES`}</p>
+        <p class="eyebrow">${isBtnd ? `共 ${btndFiltered().length} 本` : `共 ${books.length} 本`}</p>
         <h1 class="display">${isBtnd ? "番茄书库" : "我的书架"}<span class="count" id="libCount">${String(isBtnd ? btndFiltered().length : filtered().length).padStart(2, "0")}</span></h1>
       </div>
       <div class="lib-actions">
         <label class="search-pill">${icon("search")}
           <input id="libSearch" placeholder="${isBtnd ? "搜索书名或文件夹" : "搜索书名、作者"}" value="${escapeHtml(state.query)}" spellcheck="false">
-          <span class="kbd">Ctrl K</span>
         </label>
         ${docsButton("访问文档", "btn ghost lib-docs")}
         ${
@@ -647,6 +708,17 @@ export function renderLibrary(container) {
   paintList();
   bindDocs(container);
   bindLibraryEvents(isBtnd);
+  if (!isBtnd && !rssFeedsLoaded) {
+    rssFeedsLoaded = true;
+    invoke("rss_feeds")
+      .then((list) => {
+        rssFeeds = Array.isArray(list) ? list : [];
+        if (state.view === "library" && state.source !== "btnd" && document.getElementById("bookGrid")) {
+          renderLibrary(container);
+        }
+      })
+      .catch(() => {});
+  }
 }
 
 function localToolbar() {
@@ -674,6 +746,11 @@ function bindLibraryEvents(isBtnd) {
   if (!grid) return;
 
   grid.addEventListener("click", (e) => {
+    const paper = e.target.closest("[data-rss-feed]");
+    if (paper) {
+      const feed = rssFeeds.find((f) => f.id === paper.dataset.rssFeed);
+      return go("rss", { feedId: paper.dataset.rssFeed, feedTitle: feed?.title || "" });
+    }
     const openBtn = e.target.closest("[data-open]");
     if (openBtn) {
       e.stopPropagation();
@@ -709,6 +786,8 @@ function bindLibraryEvents(isBtnd) {
   });
 
   const onFilter = (e) => {
+    const newCat = e.target.closest("[data-newcat]");
+    if (newCat) return createCategory();
     const btn = e.target.closest("[data-filter]");
     if (!btn) return;
     state.filter = btn.dataset.filter;
@@ -741,10 +820,11 @@ function bindLibraryEvents(isBtnd) {
     btn.addEventListener("click", () => {
       const next = btn.dataset.src;
       if (next === state.source) return;
+      if (state.source === "btnd" && next !== "btnd") invoke("btnd_stop").catch(() => {});
       state.source = next;
       state.query = "";
       renderLibrary(document.getElementById("main"));
-      if (next === "btnd") refreshBtndShelf();
+      if (next === "btnd") refreshBtndShelf(true);
     })
   );
 
@@ -774,7 +854,25 @@ function bindLibraryEvents(isBtnd) {
     const id = e.currentTarget.dataset.id;
     if (id) openReader(id);
   });
-  if (state.source === "btnd" && !btndCache.loaded && !btndCache.loading) refreshBtndShelf();
+  if (state.source === "btnd" && !btndCache.loaded && !btndCache.loading) refreshBtndShelf(true);
+}
+
+async function createCategory() {
+  const name = await promptDialog({
+    title: "新建分类",
+    message: "输入分类名称。之后可在书籍的「分类与标签」里归入该分类。",
+    value: "",
+    placeholder: "例如：历史、科幻、待读",
+    multiline: false,
+  });
+  const clean = String(name || "").trim().slice(0, 40);
+  if (!clean) return;
+  const list = Array.isArray(state.settings.categories) ? state.settings.categories.slice() : [];
+  if (!list.some((c) => c === clean)) list.push(clean);
+  state.settings.categories = list;
+  saveSettings(30);
+  renderLibrary(document.getElementById("main"));
+  toast(`已新建分类「${clean}」`, "ok", 1800);
 }
 
 function goSettings() {

@@ -21,8 +21,14 @@ fn save_lib(app: &AppHandle, lib: &[Book]) -> Result<(), String> {
 
 #[tauri::command]
 pub fn bootstrap(app: AppHandle) -> Result<Bootstrap, String> {
+    bootstrap_inner(&app)
+}
+
+fn bootstrap_inner(app: &AppHandle) -> Result<Bootstrap, String> {
     let st = app.state::<AppState>();
     let mut settings = st.settings.lock().unwrap().clone();
+    // 竖排文字已停用，统一横排（奏折模式不受影响）。
+    settings.writing_mode = "horizontal".into();
     let mut fonts = crate::fonts::scan_managed(&st.dir());
     let library = st.library.lock().unwrap().clone();
     let stats = store::load_stats(&st.dir());
@@ -48,6 +54,7 @@ pub fn bootstrap(app: AppHandle) -> Result<Bootstrap, String> {
         library,
         stats,
         fonts,
+        system_fonts: crate::fonts::system_fonts(),
         version: env!("CARGO_PKG_VERSION").to_string(),
         data_dir: st.dir().to_string_lossy().to_string(),
     })
@@ -85,6 +92,11 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Result<Option<St
 pub fn list_fonts(app: AppHandle) -> Vec<FontItem> {
     let st = app.state::<AppState>();
     crate::fonts::scan_managed(&st.dir())
+}
+
+#[tauri::command]
+pub fn list_system_fonts() -> Vec<String> {
+    crate::fonts::system_fonts()
 }
 
 #[tauri::command]
@@ -222,6 +234,7 @@ pub fn open_book(app: AppHandle, id: String) -> Result<Book, String> {
         clone
     };
     // 目录在打开时按需从 content.json 读取，不写回 library.json。
+    // 同时把解析结果放进缓存，随后 get_chapter 不必再读一次文件。
     if let Ok(content) = formats::load_content(&st.dir(), &id) {
         book.toc = content
             .chapters
@@ -247,6 +260,10 @@ pub fn open_book(app: AppHandle, id: String) -> Result<Book, String> {
                 }
             })
             .collect();
+        let mut cache = st.content_cache.lock().unwrap();
+        if !cache.as_ref().map(|(cid, _)| cid == &id).unwrap_or(false) {
+            *cache = Some((id.clone(), Arc::new(content)));
+        }
     }
     {
         let mut s = st.settings.lock().unwrap();
@@ -313,6 +330,64 @@ pub fn get_chapter(app: AppHandle, id: String, index: usize) -> Result<ChapterPa
         no: if ch.no > 0 { ch.no } else { i + 1 },
         volume,
     })
+}
+
+/// 退出阅读器时调用：释放整本书的解析缓存并回收内存。
+#[tauri::command]
+pub fn reader_closed(app: AppHandle) {
+    let st = app.state::<AppState>();
+    *st.content_cache.lock().unwrap() = None;
+    crate::trim_memory();
+}
+
+/// 恢复出厂设置：删除全部个人数据并恢复默认配置。
+#[tauri::command]
+pub fn factory_reset(app: AppHandle) -> Result<Bootstrap, String> {
+    let st = app.state::<AppState>();
+    if let Ok(mut bt) = st.btnd.lock() {
+        bt.shutdown_managed();
+    }
+    if let Some(w) = app.get_webview_window("mini") {
+        let _ = w.hide();
+    }
+    *st.content_cache.lock().unwrap() = None;
+    *st.mini_target.lock().unwrap() = None;
+    st.unlocked.store(false, std::sync::atomic::Ordering::Relaxed);
+
+    let dir = st.dir();
+    for name in [
+        "library.json",
+        "settings.json",
+        "progress.json",
+        "stats.json",
+        "ai-config.json",
+        "crash.log",
+    ] {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+    for name in ["books", "fonts", "cache"] {
+        let _ = std::fs::remove_dir_all(dir.join(name));
+    }
+    let temp_cache = st.temp().join("cache");
+    let _ = std::fs::remove_dir_all(&temp_cache);
+    let _ = std::fs::create_dir_all(&temp_cache);
+
+    let settings = Settings::default();
+    {
+        let mut cur = st.settings.lock().unwrap();
+        *cur = settings.clone();
+    }
+    *st.library.lock().unwrap() = Vec::new();
+    store::ensure_dirs(&dir).map_err(|e| e.to_string())?;
+    store::save_settings(&dir, &settings)?;
+    store::save_library(&dir, &[])?;
+    store::save_stats(&dir, &Stats::default())?;
+    let _ = apply_boss_key(&app, &settings.boss_key);
+    if let Some(tray) = app.tray_by_id("moread-tray") {
+        let _ = tray.set_visible(settings.tray_enabled);
+    }
+    crate::trim_memory();
+    bootstrap_inner(&app)
 }
 
 #[tauri::command]
@@ -581,6 +656,9 @@ pub fn add_reading_time(
         if counted {
             entry.sessions += 1;
         }
+        if entry.first_at <= 0 {
+            entry.first_at = now_ms();
+        }
         entry.last_at = now_ms();
     }
     store::save_stats(&st.dir(), &stats)?;
@@ -655,10 +733,13 @@ pub fn choose_folder(title: Option<String>) -> Option<String> {
         .map(|p| p.to_string_lossy().to_string())
 }
 
-fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
+        if entry.file_name() == "data_dir.txt" || entry.file_name() == "cache" {
+            continue;
+        }
         let ty = entry.file_type()?;
         let to = dst.join(entry.file_name());
         if ty.is_dir() {
@@ -723,9 +804,11 @@ pub fn storage_info(app: AppHandle) -> Result<StorageInfo, String> {
     }
     books.sort_by(|a, b| b.bytes.cmp(&a.bytes));
     let books_bytes: u64 = books.iter().map(|b| b.bytes).sum();
-    let cache_bytes = dir_size(&root.join("cache"));
+    let temp_cache = st.temp().join("cache");
+    let cache_bytes = dir_size(&root.join("cache")) + dir_size(&temp_cache);
     let fonts_bytes = dir_size(&root.join("fonts"));
-    let total_bytes = dir_size(&root);
+    let data_bytes = dir_size(&root);
+    let total_bytes = data_bytes + dir_size(&temp_cache);
     Ok(StorageInfo {
         data_dir: root.to_string_lossy().to_string(),
         total_bytes,
@@ -752,6 +835,9 @@ pub fn clear_cache(app: AppHandle, scope: String, id: Option<String>) -> Result<
         let cache = root.join("cache");
         let _ = std::fs::remove_dir_all(&cache);
         let _ = std::fs::create_dir_all(&cache);
+        let temp_cache = st.temp().join("cache");
+        let _ = std::fs::remove_dir_all(&temp_cache);
+        let _ = std::fs::create_dir_all(&temp_cache);
     }
     Ok(())
 }
@@ -883,6 +969,7 @@ pub fn win_min(app: AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.minimize();
     }
+    crate::trim_memory();
 }
 
 #[tauri::command]
@@ -1337,7 +1424,7 @@ fn mini_payload_for(app: &AppHandle) -> Result<MiniPayload, String> {
         let book = lib.iter().find(|b| b.id == book_id).cloned().ok_or_else(|| "书籍不存在".to_string())?;
         let s = st.settings.lock().unwrap().clone();
         let accent = s.accent.clone();
-        let dark = s.mode == "night" || s.dark;
+        let dark = s.mode == "night" || s.mode == "nighteye" || s.dark;
         (book, s, accent, dark)
     };
     let content = {
@@ -1382,22 +1469,26 @@ fn mini_payload_for(app: &AppHandle) -> Result<MiniPayload, String> {
 }
 
 /// 小窗在启动时就建好（隐藏），打开时只做 show，避免运行期创建 WebView2 卡住主线程。
+const MINI_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-background-networking --disk-cache-size=33554432 --js-flags=--max-old-space-size=160 --disable-gpu --disable-accelerated-2d-canvas";
+
 pub fn ensure_mini_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     if let Some(win) = app.get_webview_window("mini") {
         return Ok(win);
     }
     let mini = app.state::<AppState>().settings.lock().unwrap().mini.clone();
     let (w, h) = (mini.width.max(150.0), mini.height.max(100.0));
+    // 不启用透明窗口：部分显卡或禁用 GPU 时透明 WebView2 会导致崩溃，普通窗口更稳定。
     let win = tauri::WebviewWindowBuilder::new(app, "mini", tauri::WebviewUrl::App("mini.html".into()))
         .title("墨悦小窗")
         .inner_size(w, h)
         .min_inner_size(150.0, 100.0)
         .decorations(false)
-        .transparent(true)
-        .shadow(false)
         .resizable(true)
         .skip_taskbar(true)
         .always_on_top(mini.always_on_top)
+        // 必须与主窗口使用完全一致的 WebView2 启动参数，否则同一 user data folder
+        // 下会因环境选项不一致而报 0x8007139F，导致小窗 WebView 创建失败。
+        .additional_browser_args(MINI_BROWSER_ARGS)
         .visible(false)
         .build()
         .map_err(|e| e.to_string())?;
@@ -1417,11 +1508,12 @@ pub fn mini_open(app: AppHandle, id: String, chapter: Option<usize>) -> Result<(
     }
     let win = ensure_mini_window(&app)?;
     win.show().map_err(|e| format!("小窗显示失败：{e}"))?;
+    let _ = win.unminimize();
+    // 隐藏创建的窗口在部分 WebView2 版本下不会自动显示子 WebView，需显式 show。
+    let wv: &tauri::Webview = win.as_ref();
+    let _ = wv.show();
+    let _ = wv.set_focus();
     let _ = win.set_focus();
-    let vis = win.is_visible().unwrap_or(false);
-    if !vis {
-        return Err("小窗没有显示出来".into());
-    }
     let _ = app.emit_to("mini", "mini-reload", true);
     Ok(())
 }

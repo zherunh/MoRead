@@ -3,11 +3,10 @@ import { invoke } from "./api.js";
 export const DEFAULTS = {
   theme: "neu",
   accent: "",
+  bgColor: "",
   dark: false,
   mode: "day",
   readBg: "",
-  brightness: 100,
-  blueLight: 0,
   fontFamily: "serif",
   fontPath: "",
   fontSize: 19,
@@ -71,8 +70,9 @@ export const DEFAULTS = {
   davBooks: false,
   lastBook: "",
   window: [],
-  uiScale: 1,
   firstRun: true,
+  categories: [],
+  showEndCard: true,
 };
 
 export const state = {
@@ -80,6 +80,8 @@ export const state = {
   library: [],
   stats: { days: {}, slots: {} },
   fonts: [],
+  systemFonts: [],
+  appFocused: true,
   version: "",
   dataDir: "",
   view: "library",
@@ -141,10 +143,18 @@ export function coverUrl(book) {
 }
 
 export function fontStack(s = state.settings) {
-  if (s.fontFamily === "sans") return `var(--font-ui)`;
-  if (s.fontFamily === "kai") return `"KaiTi", "STKaiti", "Kaiti SC", "楷体", serif`;
-  if (s.fontFamily === "fzxbs") return `"FZXBS", "Source Han Serif SC", "Songti SC", SimSun, serif`;
-  if (s.fontFamily === "custom") return `"MRCustom", "Source Han Serif SC", "Songti SC", SimSun, serif`;
+  const fam = String(s.fontFamily || "serif");
+  if (fam.startsWith("sys:")) {
+    const name = fam.slice(4).replace(/["\\<>]/g, "").trim();
+    if (name) {
+      const sans = /yahei|hei|gothic|黑|等线|deng|arial|segoe|calibri|sans/i.test(name);
+      return `"${name}", ${sans ? `"Microsoft YaHei UI", "Microsoft YaHei", sans-serif` : `"Source Han Serif SC", "Songti SC", SimSun, serif`}`;
+    }
+  }
+  if (fam === "sans") return `var(--font-ui)`;
+  if (fam === "kai") return `"KaiTi", "STKaiti", "Kaiti SC", "楷体", serif`;
+  if (fam === "fzxbs") return `"FZXBS", "Source Han Serif SC", "Songti SC", SimSun, serif`;
+  if (fam === "custom") return `"MRCustom", "Source Han Serif SC", "Songti SC", SimSun, serif`;
   return `"Source Han Serif SC", "Noto Serif SC", "Songti SC", SimSun, "STSong", serif`;
 }
 
@@ -161,23 +171,33 @@ export function readerCfg() {
     justify: s.justify,
     pageMode: s.pageMode,
     columns: s.columns || 1,
-    writingMode: s.writingMode || "horizontal",
+    writingMode: "horizontal",
     titleAlign: s.titleAlign || "center",
     direction: s.direction || "ltr",
     convert: s.convert || "none",
     punctSqueeze: s.punctSqueeze !== false,
     wordBreak: s.wordBreak || "normal",
     themeMode: s.mode || "day",
-    readBg: s.readBg || "",
-    brightness: s.brightness ?? 100,
-    blueLight: s.blueLight ?? 0,
+    readBg: s.bgColor || "",
     autoTurnSec: s.autoTurnSec || 0,
   };
   const r = state.book?.reading;
   const merged = r ? { ...base, ...r } : base;
-  // 书的 reading 里 readBg 为空表示“跟随全局”。只在真正选过颜色时才覆盖，
-  // 否则在设置页换背景色对老书完全不起作用。
-  if (!merged.readBg) merged.readBg = base.readBg;
+  // 统一软件整体风格、阅读风格与背景色：风格和背景色都以全局设置为准。
+  merged.themeMode = base.themeMode;
+  merged.readBg = base.readBg;
+  if (base.themeMode === "nighteye") {
+    merged.fontSize = Number(s.fontSize) || 22;
+    merged.margin = Number(s.margin) || 22;
+  }
+  merged.writingMode = "horizontal";
+  if (merged.pageMode === "vertical") merged.pageMode = "scroll";
+  // 旧数据中的自定义字体若已不在已导入字体列表里（迁移或文件缺失），回退到默认宋体。
+  if (merged.fontFamily === "custom") {
+    const hit = resolveManagedFont(merged.fontPath);
+    if (hit) merged.fontPath = hit.path;
+    else { merged.fontFamily = "serif"; merged.fontPath = ""; }
+  }
   return merged;
 }
 
@@ -185,10 +205,27 @@ export function defaultReadingFor(book) {
   const s = state.settings;
   const fmtRaw = String(book?.format || "").toLowerCase();
   const fmt = ["cbz", "cbr", "zip", "comic", "漫画"].includes(fmtRaw) ? "comic" : fmtRaw;
-  const fd = (s.formatDefaults || {})[fmt] || {};
+  const fd = { ...((s.formatDefaults || {})[fmt] || {}) };
+  if (fd.pageMode === "vertical") fd.pageMode = "scroll";
+  fd.writingMode = "horizontal";
+  if ("readBg" in fd) fd.readBg = "";
+  const nfRaw = s.newFontFamily || "";
+  let fontFamily = s.fontFamily || "serif";
+  let fontPath = s.fontPath || "";
+  if (nfRaw.startsWith("custom|")) {
+    fontFamily = "custom";
+    fontPath = nfRaw.slice(7);
+  } else if (nfRaw) {
+    fontFamily = nfRaw;
+    fontPath = nfRaw.startsWith("sys:") ? "" : s.fontPath || "";
+  }
+  if (fontFamily === "custom") {
+    const hit = resolveManagedFont(fontPath);
+    if (hit) fontPath = hit.path; else { fontFamily = "serif"; fontPath = ""; }
+  }
   return {
-    fontFamily: s.newFontFamily || s.fontFamily || "serif",
-    fontPath: s.fontPath || "",
+    fontFamily,
+    fontPath,
     fontSize: s.fontSize,
     lineHeight: s.lineHeight,
     letterSpacing: s.letterSpacing,
@@ -203,10 +240,8 @@ export function defaultReadingFor(book) {
     convert: "none",
     punctSqueeze: true,
     wordBreak: "normal",
-    themeMode: s.newThemeMode || s.mode || "day",
-    readBg: "",
-    brightness: 100,
-    blueLight: 0,
+    themeMode: s.mode || "day",
+    readBg: s.bgColor || "",
     autoTurnSec: 0,
     ...fd,
   };
@@ -315,19 +350,78 @@ export function applyAccent(accent = "") {
   });
 }
 
+function modeToAttr(mode) {
+  return mode === "night" || mode === "nighteye" ? "dark" : mode === "eye" ? "eye" : "light";
+}
+
+/** 统一的“整体风格 / 阅读风格”入口：切换日夜/护眼/夜晚护眼，夜晚护眼自动使用 22px 字号与 22px 边距。 */
+export function setGlobalMode(mode) {
+  const s = state.settings;
+  const next = ["day", "night", "eye", "nighteye"].includes(mode) ? mode : "day";
+  s.mode = next;
+  s.dark = modeToAttr(next) === "dark";
+  if (next === "nighteye") {
+    s.fontSize = 22;
+    s.margin = 22;
+    s.readBg = "";
+    if (state.book?.reading) {
+      state.book.reading.fontSize = 22;
+      state.book.reading.margin = 22;
+      state.book.reading.themeMode = next;
+      state.book.reading.readBg = "";
+      invoke("save_book_reading", { id: state.book.id, reading: state.book.reading }).catch(() => {});
+    }
+  }
+  applyAppearance();
+  return next;
+}
+
 export function applyAppearance() {
   const s = state.settings;
   normalizeCssLibrary();
   const root = document.documentElement;
   root.dataset.theme = s.theme || "neu";
   const mode = s.mode || (s.dark ? "night" : "day");
-  root.dataset.mode = mode === "night" ? "dark" : mode === "eye" ? "eye" : "light";
+  root.dataset.mode = modeToAttr(mode);
   root.dataset.contrast = s.highContrast ? "high" : "normal";
-  applyAccent(s.accent || "");
+  // 纸质（自然有机）主题使用固定配色，不被自定义主题色覆盖。
+  applyAccent((s.theme || "neu") === "paper" ? "" : s.accent || "");
+  applyBgColor(s.bgColor || "");
   document.querySelector(".app")?.classList.toggle("rail-min", !!s.sidebarCollapsed);
   applyCustomCss(s.customCss);
   const reader = document.querySelector(".reader");
   if (reader) applyReaderStyle(reader);
+}
+
+const BG_VARS = ["--bg", "--bg-deep", "--surface", "--surface-2", "--sunken", "--lo", "--hi", "--ink", "--ink-2", "--faint", "--line", "--line-strong"];
+
+/** 统一背景色：同一颜色同时用于软件界面与阅读页，并按明暗自动推导表面与文字色。 */
+export function applyBgColor(bg = "") {
+  const root = document.documentElement;
+  for (const k of BG_VARS) root.style.removeProperty(k);
+  const hex = String(bg || "").trim();
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+  const darkBg = isDarkColor(hex);
+  root.style.setProperty("--bg", hex);
+  root.style.setProperty("--bg-deep", shade(hex, darkBg ? -0.04 : -0.035));
+  root.style.setProperty("--surface", darkBg ? shade(hex, 0.035) : hex);
+  root.style.setProperty("--surface-2", shade(hex, darkBg ? 0.07 : 0.05));
+  root.style.setProperty("--sunken", shade(hex, -0.03));
+  root.style.setProperty("--lo", darkBg ? "rgba(0,0,0,.42)" : hexToRgba(shade(hex, -0.16), 0.55));
+  root.style.setProperty("--hi", darkBg ? "rgba(255,255,255,.07)" : hexToRgba(shade(hex, 0.7), 0.95));
+  if (darkBg) {
+    root.style.setProperty("--ink", "#ECE7DF");
+    root.style.setProperty("--ink-2", "#C4BDB2");
+    root.style.setProperty("--faint", "#928A7E");
+    root.style.setProperty("--line", "rgba(255,255,255,.1)");
+    root.style.setProperty("--line-strong", "rgba(255,255,255,.2)");
+  } else {
+    root.style.setProperty("--ink", "#2A3140");
+    root.style.setProperty("--ink-2", "#5B6475");
+    root.style.setProperty("--faint", "#8A92A2");
+    root.style.setProperty("--line", "rgba(38,48,66,.1)");
+    root.style.setProperty("--line-strong", "rgba(38,48,66,.2)");
+  }
 }
 
 function isDarkColor(value) {
@@ -349,15 +443,12 @@ export function applyReaderStyle(reader) {
   reader.style.setProperty("--read-margin", `${s.margin}px`);
   reader.style.setProperty("--read-align", s.justify ? "justify" : "left");
   reader.style.setProperty("--read-font", fontStack(s));
-  reader.style.setProperty("--read-brightness", String((s.brightness ?? 100) / 100));
-  reader.dataset.dim = Number(s.brightness ?? 100) < 100 ? "1" : "0";
-  reader.style.setProperty("--blue-light", String(s.blueLight || 0));
   if (s.readBg) reader.style.setProperty("--read-bg", s.readBg);
   else reader.style.removeProperty("--read-bg");
   reader.classList.toggle("read-dark-bg", isDarkColor(s.readBg));
   reader.dataset.readMode = s.themeMode || "day";
   document.documentElement.dataset.readerMode = s.themeMode || "day";
-  reader.dataset.writing = reader.dataset.mode === "memorial" ? "horizontal" : s.writingMode || "horizontal";
+  reader.dataset.writing = "horizontal";
   reader.dataset.titleAlign = s.titleAlign === "left" ? "left" : "center";
   reader.dataset.columns = reader.dataset.mode === "memorial" ? "1" : String(s.columns || 1);
   reader.dataset.direction = s.direction || "ltr";
@@ -505,4 +596,79 @@ export function chapterTextOf(html) {
   const div = document.createElement("div");
   div.innerHTML = html || "";
   return (div.textContent || "").replace(/\s+/g, " ").trim();
+}
+
+export function cancelPendingSave() {
+  clearTimeout(saveTimer);
+}
+
+const BUILTIN_FONTS = [
+  ["serif", "宋体（默认）"],
+  ["sans", "黑体"],
+  ["kai", "楷体"],
+  ["fzxbs", "仿宋"],
+];
+
+function escAttr(v = "") {
+  return String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+}
+
+function resolveManagedFont(fontPath = "") {
+  const list = state.fonts || [];
+  if (!fontPath) return null;
+  const exact = list.find((f) => f.path === fontPath);
+  if (exact) return exact;
+  const base = String(fontPath).split(/[\\/]/).pop();
+  return base ? list.find((f) => f.fileName === base || String(f.path || "").split(/[\\/]/).pop() === base) || null : null;
+}
+
+export function fontChoiceValue(fontFamily = "serif", fontPath = "") {
+  if (fontFamily === "custom") {
+    const hit = resolveManagedFont(fontPath);
+    return hit ? `custom|${hit.path}` : "serif";
+  }
+  return fontFamily || "serif";
+}
+
+/** 下拉选项：内置字体、已导入字体、系统已安装字体。 */
+export function fontOptionsHtml(selected = "serif", opts = {}) {
+  const val = escAttr(selected);
+  let html = "";
+  if (opts.allowFollow) html += `<option value=""${selected ? "" : " selected"}>跟随全局</option>`;
+  html += `<optgroup label="内置字体">`;
+  for (const [v, label] of BUILTIN_FONTS) {
+    html += `<option value="${v}"${selected === v ? " selected" : ""}>${label}</option>`;
+  }
+  html += `</optgroup>`;
+  const managed = state.fonts || [];
+  if (managed.length) {
+    html += `<optgroup label="已导入字体">`;
+    for (const f of managed) {
+      const v = `custom|${f.path}`;
+      html += `<option value="${escAttr(v)}"${selected === v ? " selected" : ""}>${escAttr(f.family || f.fileName)}</option>`;
+    }
+    html += `</optgroup>`;
+  }
+  const sys = state.systemFonts || [];
+  if (sys.length) {
+    html += `<optgroup label="系统字体">`;
+    for (const name of sys) {
+      const v = `sys:${name}`;
+      html += `<option value="${escAttr(v)}"${selected === v ? " selected" : ""}>${escAttr(name)}</option>`;
+    }
+    html += `</optgroup>`;
+  }
+  if (val && !html.includes(`value="${val}"`)) {
+    // 之前选择但已不存在的字体：保留占位，避免下拉框显示错项。
+    html += `<optgroup label="当前"><option value="${val}" selected>当前字体</option></optgroup>`;
+  }
+  return html;
+}
+
+/** 解析下拉选择值为阅读器配置里的 fontFamily / fontPath / systemFont。 */
+export function decodeFontChoice(value = "serif") {
+  const v = String(value || "serif");
+  if (v.startsWith("custom|")) return { fontFamily: "custom", fontPath: v.slice(7) };
+  if (v.startsWith("sys:")) return { fontFamily: v, fontPath: "" };
+  return { fontFamily: v || "serif", fontPath: "" };
 }

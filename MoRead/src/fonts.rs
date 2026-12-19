@@ -314,3 +314,80 @@ pub fn migrate_legacy(data_dir: &Path, path: &str) -> Option<String> {
     let dir = managed_dir(data_dir);
     import_one(&dir, p).ok().flatten().map(|f| f.path)
 }
+
+/* ---------------------------- 系统已安装字体 ---------------------------- */
+
+fn clean_font_names(raw: &str) -> Vec<String> {
+    let mut text = raw.trim();
+    if let Some(pos) = text.rfind(" (") {
+        if text.ends_with(')') {
+            text = text[..pos].trim();
+        }
+    }
+    text.split(" & ")
+        .map(|s| s.trim().trim_matches('"').to_string())
+        .filter(|s| !s.is_empty() && !s.starts_with('@'))
+        .collect()
+}
+
+#[cfg(windows)]
+fn enum_font_key(hive: windows_sys::Win32::System::Registry::HKEY, sub: &str, out: &mut Vec<String>) {
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegEnumValueW, RegOpenKeyExW, HKEY, KEY_READ, KEY_WOW64_64KEY,
+    };
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+    let key = wide(sub);
+    let mut hkey: HKEY = std::ptr::null_mut();
+    let rc = unsafe { RegOpenKeyExW(hive, key.as_ptr(), 0, KEY_READ | KEY_WOW64_64KEY, &mut hkey) };
+    if rc != 0 {
+        return;
+    }
+    let mut index: u32 = 0;
+    loop {
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        let rc = unsafe {
+            RegEnumValueW(
+                hkey,
+                index,
+                buf.as_mut_ptr(),
+                &mut len,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if rc != 0 {
+            break;
+        }
+        index += 1;
+        if len == 0 || len as usize > buf.len() {
+            continue;
+        }
+        let name = String::from_utf16_lossy(&buf[..len as usize]);
+        for fam in clean_font_names(&name) {
+            out.push(fam);
+        }
+        if index > 4000 {
+            break;
+        }
+    }
+    unsafe { RegCloseKey(hkey) };
+}
+
+/// 读取系统里已安装的字体家族名（Windows 字体注册表）。
+pub fn system_fonts() -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+        enum_font_key(HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts", &mut out);
+        enum_font_key(HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts", &mut out);
+    }
+    out.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    out.dedup();
+    out
+}
