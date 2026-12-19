@@ -1,6 +1,9 @@
-; MoRead 安装脚本（Inno Setup 6）
+﻿; MoRead 安装脚本（Inno Setup 6 / 7）
+; 版本 v1.10：安装包只包含 MoRead.exe 与纯文本说明 INSTALL-NOTICE.txt。
+; 清单位置：D:\mainly\table\project\Foryereader\mrd.iss
+; 输出位置：..\pickup（即 D:\mainly\table\project\pickup）
 #define MyAppName "MoRead"
-#define MyAppVersion "1.0"
+#define MyAppVersion "1.10"
 #define MyAppPublisher "Forye"
 #define MyAppExeName "MoRead.exe"
 
@@ -10,8 +13,9 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion=1.0.0.0
-VersionInfoProductVersion=1.0.0
+VersionInfoVersion=1.10.0.0
+VersionInfoProductVersion=1.10.0
+VersionInfoDescription=墨悦 MoRead {#MyAppVersion} 安装程序
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 ; 允许用户自行选择安装目录，并保留“上一步/下一步”中的目录选择页。
@@ -24,14 +28,17 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; 默认无需管理员权限；需要写入系统目录时可在启动时选择以管理员身份安装。
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-LicenseFile=INSTALL-NOTICE.md
+; Inno 的声明页只支持纯文本（.txt）或 RTF（.rtf），不支持 Markdown，因此这里使用 INSTALL-NOTICE.txt。
+LicenseFile=INSTALL-NOTICE.txt
 ChangesAssociations=yes
 CloseApplications=yes
 RestartApplications=no
 OutputDir=..\pickup
-OutputBaseFilename=MoRead_v1.0_Setup
+OutputBaseFilename=MoRead_v1.10_Setup
 SetupIconFile=MoRead\icons\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
+UninstallDisplayName={#MyAppName}
+Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 
@@ -44,9 +51,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "fileassoc"; Description: "关联电子书文件（EPUB / TXT / MOBI / AZW3 / FB2）"; GroupDescription: "其他:"; Flags: checkedonce
 
 [Files]
-; 只安装 exe 与说明文件。用户数据在 {app}\user，缓存在 {app}\temp，不随安装包分发。
+; 只安装 exe 与纯文本说明。用户数据在 {app}\user，缓存在 {app}\temp，不随安装包分发。
 Source: "MoRead\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "INSTALL-NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "INSTALL-NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
@@ -81,8 +88,12 @@ Root: HKA; Subkey: "Software\Classes\MoRead.fb2\DefaultIcon"; ValueType: string;
 Root: HKA; Subkey: "Software\Classes\MoRead.fb2\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: fileassoc
 
 [UninstallDelete]
-; 清理缓存与旧版遗留；保留 {app}\user（书库、进度、笔记、设置），由用户自行决定是否删除。
+; 清理缓存、AI 密钥与旧版遗留（含旧版随包安装的 INSTALL-NOTICE.md）；
+; 保留 {app}\user（书库、进度、笔记、设置），由用户自行决定是否删除。
 Type: filesandordirs; Name: "{app}\temp"
+Type: files; Name: "{app}\INSTALL-NOTICE.md"
+Type: files; Name: "{app}\user\ai-config.json"
+Type: files; Name: "{app}\user\crash.log"
 Type: filesandordirs; Name: "{localappdata}\com.moread.desktop\EBWebView"
 Type: filesandordirs; Name: "{userappdata}\com.moread.desktop\cache"
 Type: filesandordirs; Name: "{userappdata}\com.moread.desktop\plugin-data"

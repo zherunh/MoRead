@@ -1,4 +1,4 @@
-import { invoke } from "./api.js";
+import { invoke, emit, ROLE } from "./api.js";
 
 export const DEFAULTS = {
   theme: "neu",
@@ -43,6 +43,7 @@ export const DEFAULTS = {
   autoHideOnBlur: false,
   showHeader: true,
   sidebarCollapsed: false,
+  uiScale: 1,
   statsEnabled: true,
   lockEnabled: false,
   btndDir: "",
@@ -496,6 +497,7 @@ export function saveSettings(delay = 420) {
         const { toast } = await import("./ui.js");
         toast(warning, "err", 4600);
       }
+      emit("settings-changed", { from: ROLE });
     } catch (e) {
       console.warn("save settings failed", e);
     }
@@ -504,7 +506,12 @@ export function saveSettings(delay = 420) {
 
 export function persistSettingsNow() {
   clearTimeout(saveTimer);
-  return invoke("save_settings", { settings: state.settings }).catch(() => null);
+  return invoke("save_settings", { settings: state.settings })
+    .then((res) => {
+      emit("settings-changed", { from: ROLE });
+      return res;
+    })
+    .catch(() => null);
 }
 
 export function findBook(id) {

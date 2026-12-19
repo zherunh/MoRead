@@ -1,4 +1,4 @@
-import { invoke } from "./api.js";
+import { emit, invoke, ROLE } from "./api.js";
 import { go } from "./bus.js";
 import { icon } from "./icons.js";
 import {
@@ -54,6 +54,14 @@ const UI_BG_PRESETS = [
   ["#F5ECEA", "浅粉"],
   ["#F6EFE1", "纸白"],
   ["#1B1F24", "墨夜"],
+];
+
+const UI_SCALES = [
+  [0.9, "90%"],
+  [1, "100%"],
+  [1.1, "110%"],
+  [1.25, "125%"],
+  [1.4, "140%"],
 ];
 
 const TABS = [
@@ -162,6 +170,18 @@ function tabAppearance() {
       <button class="switch ${s.highContrast ? "on" : ""}" id="swContrast"></button>
     </div>
     <div class="settings-note">选择「夜晚护眼」会自动把字号调到 22px、页边距调到 22px，并将正文改为偏灰的柔和文字色。</div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>界面大小</h2><p>整体缩放软件界面，适配不同尺寸窗口与高分屏；设置窗口与主窗口同步生效。</p></div>
+    <div class="row">
+      <div><div class="row-label">界面缩放</div><div class="row-sub">缩放会同时改变字号、间距与控件大小</div></div>
+      <div class="size-chips" id="uiScaleRow">
+        ${UI_SCALES.map(
+          ([v, n]) => `<button class="size-chip ${Math.abs((Number(s.uiScale) || 1) - v) < 0.01 ? "active" : ""}" data-uiscale="${v}">${n}</button>`
+        ).join("")}
+      </div>
+    </div>
   </section>`;
 }
 
@@ -212,6 +232,18 @@ function bindAppearance() {
     refresh();
     saveSettings();
   });
+
+  qa("#uiScaleRow [data-uiscale]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const v = parseFloat(btn.dataset.uiscale) || 1;
+      state.settings.uiScale = v;
+      qa("#uiScaleRow [data-uiscale]").forEach((b) =>
+        b.classList.toggle("active", Math.abs(v - (parseFloat(b.dataset.uiscale) || 1)) < 0.01)
+      );
+      saveSettings(30);
+      toast(`界面缩放：${Math.round(v * 100)}%`, "", 1500);
+    })
+  );
 }
 
 function bindRange(id, key, fmt, label) {
@@ -1322,8 +1354,14 @@ function bindReset() {
       state.customFontLoaded = false;
       state.unlocked = false;
       applyAppearance();
-      closeLayers();
-      go("library");
+      if (ROLE === "settings") {
+        openSettings("appearance");
+        emit("settings-changed", { from: ROLE });
+        invoke("settings_close").catch(() => {});
+      } else {
+        closeLayers();
+        go("library");
+      }
       toast("已恢复出厂设置", "ok", 3000);
     } catch (e) {
       goBtn.disabled = false;
@@ -1335,7 +1373,7 @@ function bindReset() {
 
 /* -------------------------------- 关于 -------------------------------- */
 function tabAbout() {
-  const v = state.version || "1.0";
+  const v = state.version || "1.10";
   return `<section class="panel" id="aboutPanel">
     <div class="panel-head"><h2>关于墨悦</h2><p>本地电子书阅读器。</p></div>
     <div class="reset-list" style="gap:8px">
@@ -1343,7 +1381,7 @@ function tabAbout() {
     </div>
     <div class="about-row"><span>版本</span><span>v${escapeHtml(v)}</span></div>
     <div class="about-row"><span>技术栈</span><span>Rust · Tauri · WebView2</span></div>
-    <div class="about-row"><span>功能</span><span>三套主题 · 系统字体 · 阅读小窗 · RSS · 番茄书库 · WebDAV 同步 · AI 问答</span></div>
+    <div class="about-row"><span>功能</span><span>三套主题 · 系统字体 · 阅读小窗 · RSS · 番茄书库 · WebDAV 同步 · AI 问答 · 界面缩放</span></div>
     <div class="about-row"><span>文档</span><button class="btn sm ghost" data-docs="1">访问文档</button></div>
   </section>`;
 }
@@ -1419,15 +1457,9 @@ function switchTab(id) {
   renderSettingsTab();
 }
 
-export function openSettings(tab = "") {
-  if (tab && TABS.some((t) => t.id === tab)) activeTab = tab;
-  if (!TABS.some((t) => t.id === activeTab)) activeTab = "appearance";
-  clearInterval(factoryTimer);
-  closeLayers();
-  openLayer(`<div class="scrim settings-scrim"></div>
-    <section class="settings-window" id="settingsWindow" role="dialog" aria-label="设置">
-      <aside class="settings-side">
-        <div class="ss-brand"><b>设置</b><small>v${escapeHtml(state.version || "1.0")}</small></div>
+function settingsInnerHtml() {
+  return `<aside class="settings-side">
+        <div class="ss-brand"><b>设置</b><small>v${escapeHtml(state.version || "1.10")}</small></div>
         <nav class="settings-nav" id="settingsNav">
           ${TABS.map(
             (t) => `<button class="settings-tab ${t.danger ? "danger" : ""} ${t.id === activeTab ? "active" : ""}" data-stab="${t.id}">${icon(t.icon)}<span>${t.label}</span></button>`
@@ -1440,12 +1472,34 @@ export function openSettings(tab = "") {
           <button class="icon-btn" id="settingsClose" aria-label="关闭">${icon("close")}</button>
         </header>
         <div class="settings-content" id="settingsContent"></div>
-      </div>
-    </section>`);
+      </div>`;
+}
+
+export function openSettings(tab = "") {
+  if (tab && TABS.some((t) => t.id === tab)) activeTab = tab;
+  if (!TABS.some((t) => t.id === activeTab)) activeTab = "appearance";
+  clearInterval(factoryTimer);
+  const isWin = ROLE === "settings";
+  if (isWin) {
+    // 独立设置窗口：设置页铺满整个窗口，不再套遮罩层。
+    // 用独立宿主节点，避免 ui.js 的 modal/openLayer/closeLayers 清空 #overlayRoot 时把设置页一起销毁。
+    let host = document.getElementById("settingsWindowHost");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "settingsWindowHost";
+      document.body.appendChild(host);
+    }
+    host.innerHTML = `<section class="settings-window in-window" id="settingsWindow" role="dialog" aria-label="设置">${settingsInnerHtml()}</section>`;
+  } else {
+    closeLayers();
+    openLayer(`<div class="scrim settings-scrim"></div>
+      <section class="settings-window" id="settingsWindow" role="dialog" aria-label="设置">${settingsInnerHtml()}</section>`);
+  }
   winEl = document.getElementById("settingsWindow");
   document.getElementById("settingsClose")?.addEventListener("click", () => {
     clearInterval(factoryTimer);
-    closeLayers();
+    if (isWin) invoke("settings_close").catch(() => {});
+    else closeLayers();
   });
   document.getElementById("settingsNav")?.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-stab]");

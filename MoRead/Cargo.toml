@@ -1,6 +1,6 @@
 [package]
 name = "moread"
-version = "1.0.0"
+version = "1.10.0"
 description = "MoRead · 墨悦 — a refined desktop ebook reader"
 authors = ["MoRead"]
 edition = "2021"

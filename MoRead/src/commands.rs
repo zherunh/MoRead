@@ -79,6 +79,8 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Result<Option<St
         old_boss
     };
     store::save_settings(&st.dir(), &settings)?;
+    // 界面缩放（大小变换适配）：主窗口与设置窗口同步应用 WebView 缩放。
+    apply_ui_scale(&app, settings.ui_scale);
     let mut warning = None;
     if settings.boss_key != old {
         if let Err(e) = apply_boss_key(&app, &settings.boss_key) {
@@ -86,6 +88,16 @@ pub fn save_settings(app: AppHandle, mut settings: Settings) -> Result<Option<St
         }
     }
     Ok(warning)
+}
+
+/// 把界面缩放系数应用到所有主界面 WebView（0.8 ~ 1.6 之间）。
+pub fn apply_ui_scale(app: &AppHandle, scale: f32) {
+    let k = if scale.is_finite() { (scale as f64).clamp(0.8, 1.6) } else { 1.0 };
+    for label in ["main", SETTINGS_WINDOW_LABEL] {
+        if let Some(w) = app.get_webview_window(label) {
+            let _ = w.set_zoom(k);
+        }
+    }
 }
 
 #[tauri::command]
@@ -1581,6 +1593,70 @@ pub fn mini_apply(app: AppHandle, mini: MiniSettings) -> Result<(), String> {
 #[tauri::command]
 pub fn mini_drag(app: AppHandle) {
     if let Some(win) = app.get_webview_window("mini") {
+        let _ = win.start_dragging();
+    }
+}
+
+/* ------------------------------- 设置窗口 -------------------------------- */
+
+/// 设置页以独立窗口呈现（类似阅读小窗），与主窗口共用同一套前端（index.html?win=settings）。
+pub const SETTINGS_WINDOW_LABEL: &str = "settings";
+
+/// 启动时预建隐藏的设置窗口，避免首次打开时现建 WebView2 卡顿。
+pub fn ensure_settings_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
+        return Ok(win);
+    }
+    let scale = app.state::<AppState>().settings.lock().unwrap().ui_scale as f64;
+    let win = tauri::WebviewWindowBuilder::new(
+        app,
+        SETTINGS_WINDOW_LABEL,
+        tauri::WebviewUrl::App("index.html?win=settings".into()),
+    )
+    .title("墨悦 · 设置")
+    .inner_size(960.0, 680.0)
+    .min_inner_size(720.0, 540.0)
+    .decorations(false)
+    .resizable(true)
+    // 与主窗口保持完全一致的 WebView2 启动参数，避免 0x8007139F。
+    .additional_browser_args(MINI_BROWSER_ARGS)
+    .visible(false)
+    .build()
+    .map_err(|e| e.to_string())?;
+    let _ = win.set_zoom(scale.clamp(0.8, 1.6));
+    Ok(win)
+}
+
+#[tauri::command]
+pub fn settings_open(app: AppHandle, tab: Option<String>) -> Result<(), String> {
+    let win = ensure_settings_window(&app)?;
+    win.show().map_err(|e| format!("设置窗口显示失败：{e}"))?;
+    let _ = win.unminimize();
+    let wv: &tauri::Webview = win.as_ref();
+    let _ = wv.show();
+    let _ = win.set_focus();
+    let _ = app.emit_to(SETTINGS_WINDOW_LABEL, "settings-tab", tab.unwrap_or_default());
+    let _ = app.emit_to(SETTINGS_WINDOW_LABEL, "settings-reload", true);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn settings_close(app: AppHandle) {
+    if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
+        let _ = win.hide();
+    }
+}
+
+#[tauri::command]
+pub fn settings_win_min(app: AppHandle) {
+    if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
+        let _ = win.minimize();
+    }
+}
+
+#[tauri::command]
+pub fn settings_drag(app: AppHandle) {
+    if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
         let _ = win.start_dragging();
     }
 }

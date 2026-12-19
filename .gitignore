@@ -24,3 +24,12 @@ log.md
 MoRead/temp/
 MoRead/user/
 
+
+# Android projects: local toolchain & build output (not committed)
+MoRead_Android/.tools/
+MoRead_Android/build/
+MoRead_Android/dist/
+MoRead_Android_Pad/.tools/
+MoRead_Android_Pad/build/
+MoRead_Android_Pad/dist/
+*.apk

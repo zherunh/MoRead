@@ -422,9 +422,12 @@ pub fn run() {
                 unlocked: std::sync::atomic::AtomicBool::new(false),
             });
             crate::commands::restore_window(app.handle());
-            // 启动时先创建隐藏的小窗，点击时只做显示，避免运行期创建 WebView 卡顿或失败。
+            // 界面缩放（大小变换适配）：启动时恢复上次保存的缩放系数。
+            crate::commands::apply_ui_scale(app.handle(), settings.ui_scale);
             // 启动时先创建隐藏的小窗，点击时只做显示，避免运行期创建 WebView 卡顿或失败。
             let _ = crate::commands::ensure_mini_window(app.handle());
+            // 设置页使用独立窗口（类似小窗），同样在启动时预建隐藏。
+            let _ = crate::commands::ensure_settings_window(app.handle());
             let _ = apply_boss_key(app.handle(), &settings.boss_key);
             build_tray(app)?;
             if !settings.tray_enabled {
@@ -442,6 +445,11 @@ pub fn run() {
                     let _ = window.hide();
                     return;
                 }
+                if window.label() == "settings" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    return;
+                }
                 persist_window(app);
                 let (tray_enabled, close_to_tray) = {
                     let st = app.state::<AppState>();
@@ -454,7 +462,7 @@ pub fn run() {
                 }
             }
             WindowEvent::Focused(false) => {
-                if window.label() == "mini" {
+                if window.label() != "main" {
                     return;
                 }
                 crate::trim_memory();
@@ -543,6 +551,10 @@ pub fn run() {
             commands::mini_progress,
             commands::mini_apply,
             commands::mini_drag,
+            commands::settings_open,
+            commands::settings_close,
+            commands::settings_win_min,
+            commands::settings_drag,
             commands::reader_unlock,
             commands::reader_lock_set,
             commands::reader_lock_verify,

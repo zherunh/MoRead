@@ -2427,7 +2427,7 @@ dependencies = [
 
 [[package]]
 name = "moread"
-version = "1.0.0"
+version = "1.10.0"
 dependencies = [
  "chardetng",
  "encoding_rs",

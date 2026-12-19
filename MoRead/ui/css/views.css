@@ -2706,3 +2706,54 @@
 @media (max-width: 720px) {
   .ai-settings-panel .row > input.input { width: 100%; max-width: none; }
 }
+
+/* ==========================================================================
+   v1.10：设置页独立窗口模式 + 界面缩放适配
+   ========================================================================== */
+.settings-window.in-window {
+  left: 0;
+  top: var(--tb-h, 34px);
+  transform: none;
+  width: 100vw;
+  height: calc(100vh - var(--tb-h, 34px));
+  height: calc(100dvh - var(--tb-h, 34px));
+  border-radius: 0;
+  box-shadow: none;
+  animation: none;
+}
+body.settings-win .app { background: var(--bg); }
+body.settings-win .shell,
+body.settings-win .dock,
+body.settings-win .drop-veil { display: none !important; }
+.tb-win-title {
+  padding-left: 10px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  letter-spacing: .14em;
+  color: var(--ink-2);
+  display: inline-flex;
+  align-items: center;
+  height: 100%;
+}
+body.settings-win .titlebar { padding-left: 4px; }
+[data-theme="paper"] .settings-window.in-window { border-radius: 0; }
+.settings-window.in-window .settings-side { padding-top: 24px; }
+.settings-window.in-window .settings-top { padding-top: 24px; }
+@media (max-width: 760px) {
+  .settings-window.in-window { width: 100vw; height: calc(100vh - var(--tb-h, 34px)); height: calc(100dvh - var(--tb-h, 34px)); border-radius: 0; }
+  .settings-window.in-window .settings-side { padding-top: 10px; }
+  .settings-window.in-window .settings-top { padding-top: 14px; }
+}
+
+/* 界面缩放：设置面板里的缩放选项更紧凑，同时避免内容被裁切 */
+.settings-content .size-chips { flex-wrap: wrap; }
+
+#settingsWindowHost { position: relative; z-index: 1; }
+
+/* v1.10 修正：独立设置窗口标题栏高度与窄窗口单列网格 */
+body.settings-win { --tb-h: 34px; }
+@media (max-width: 760px) {
+  .settings-window { grid-template-columns: minmax(0, 1fr); }
+  .settings-side { min-width: 0; }
+  .settings-main { min-width: 0; }
+}

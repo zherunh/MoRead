@@ -1,8 +1,8 @@
 # 墨悦 MoRead · 文档库
 
-> 版本 **0.17Beta** · 一个不打扰的本地阅读器。
+> 版本 **1.10** · 一个不打扰的本地阅读器。
 
-这里收集墨悦的使用说明与样式手册。所有文档都随源码放在仓库里，和版本一起更新。0.17Beta 起不再提供插件体系，AI 问答与摘录整理已内置在软件中。
+这里收集墨悦的使用说明与样式手册。所有文档都随源码放在仓库里，和版本一起更新。当前版本包含 Windows 桌面版、Android 手机版与 Android Pad 定制版；AI 问答与摘录整理已内置在软件中。
 
 ## 从哪里开始
 
@@ -15,10 +15,11 @@
 | [点阵纸](css/dot-grid.md) | 样式作者 | 点阵纸的实现与变量 |
 | [网格纸](css/grid.md) | 样式作者 | 网格纸的实现与变量 |
 | [引用分享卡](css/quote-card.md) | 样式作者 | 五套引文卡主题与图片导出 |
+| [v1.10 发布说明](releases/v1.10.md) | 所有用户 | 三端更新内容、下载资产与校验值 |
 
 ## 安装包
 
-墨悦提供 Windows 桌面版（Rust + Tauri 2 + WebView2）。安装包不放在文档库，请在仓库 Release 或项目主页获取。
+墨悦提供 Windows 桌面版（Rust + Tauri 2 + WebView2）、Android 手机版（`com.moread.android`）与 Android Pad 定制版（`com.moread.pad`）。安装包不放在文档库，请在仓库 Release 或项目主页获取；Android 版工程与构建脚本分别位于 `MoRead_Android/` 与 `MoRead_Android_Pad/`。
 
 ## 反馈
 

@@ -1,4 +1,4 @@
-import { invoke, listen, platformWindow } from "./api.js";
+import { emit, invoke, listen, platformWindow, ROLE } from "./api.js";
 import { bus, go } from "./bus.js";
 import { mountSprite } from "./icons.js";
 import { importFiles } from "./library.js";
@@ -15,7 +15,6 @@ import {
   readerCommand,
   readerKey,
 } from "./reader.js";
-import { openSettings } from "./settings.js";
 import { renderStats } from "./stats.js";
 import { renderRss } from "./rss.js";
 import {
@@ -40,7 +39,13 @@ const NAV = [
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const APP_VERSION = "1.0";
+const APP_VERSION = "1.10";
+
+/** 设置页改为独立窗口（类似阅读小窗），不再在主窗口内弹层。 */
+function openSettingsWindow(tab = "") {
+  invoke("settings_open", { tab })
+    .catch((e) => toast(`设置窗口打开失败：${e?.message || e}`, "err", 4200));
+}
 
 function railHtml() {
   const s = state.settings || {};
@@ -95,7 +100,7 @@ function renderView(view, detail = {}) {
   const main = document.getElementById("main");
   if (view === "reader") return applyNav(view);
   if (view === "settings") {
-    openSettings();
+    openSettingsWindow();
     return;
   }
   if (view === "library") {
@@ -130,9 +135,8 @@ function leaveBtndIfNeeded(nextView) {
 }
 
 async function navigate(view) {
-  if (view === "settings") return openSettings();
-  if (view === "sync") return openSettings("sync");
-  if (document.getElementById("settingsWindow")) closeLayers();
+  if (view === "settings") return openSettingsWindow();
+  if (view === "sync") return openSettingsWindow("sync");
   leaveBtndIfNeeded(view);
   if (state.view === "reader" && view !== "reader") {
     leaveReader();
@@ -155,6 +159,7 @@ function openMiniFromRail() {
 }
 
 function bindShell() {
+  bindSettingsBridge();
   mountSprite();
   const rail = document.getElementById("rail");
   rail.innerHTML = railHtml();
@@ -171,7 +176,7 @@ function bindShell() {
     if (act === "mini") return openMiniFromRail();
     if (act === "settings") {
       leaveBtndIfNeeded("settings");
-      return openSettings();
+      return openSettingsWindow();
     }
   };
   rail.addEventListener("click", onNavClick);
@@ -182,7 +187,7 @@ function bindShell() {
     if (act === "mini") return openMiniFromRail();
     if (act === "settings") {
       leaveBtndIfNeeded("settings");
-      return openSettings();
+      return openSettingsWindow();
     }
   });
 
@@ -202,8 +207,8 @@ function bindShell() {
   });
 
   bus.on("nav", ({ view, ...detail }) => {
-    if (view === "settings") return openSettings();
-    if (view === "sync") return openSettings("sync");
+    if (view === "settings") return openSettingsWindow();
+    if (view === "sync") return openSettingsWindow("sync");
     state.view = view;
     renderView(view, detail);
   });
@@ -322,22 +327,107 @@ function bindDrop() {
   });
 }
 
+/** 从后端刷新全局状态（主窗口与独立设置窗口共用）。 */
+async function reloadState(data = null) {
+  const d = data || (await invoke("bootstrap"));
+  state.settings = { ...DEFAULTS, ...(d.settings || {}) };
+  state.settings.writingMode = "horizontal";
+  state.library = d.library || [];
+  state.stats = d.stats || { days: {}, slots: {} };
+  state.fonts = d.fonts || [];
+  state.systemFonts = d.systemFonts || [];
+  state.version = APP_VERSION;
+  state.dataDir = d.dataDir || "";
+  applyAppearance();
+  return d;
+}
+
+/** 主窗口：设置窗口里保存设置后，同步外观与当前视图。 */
+function bindSettingsBridge() {
+  listen("settings-changed", async (e) => {
+    if (e?.payload?.from === ROLE) return;
+    try {
+      await reloadState();
+      if (state.view === "reader") return;
+      renderView(state.view || "library");
+    } catch {}
+  });
+}
+
+/** 独立设置窗口：只渲染设置页，隐藏主窗口骨架，标题栏只保留最小化与关闭。 */
+async function setupSettingsWindow() {
+  document.body.classList.add("settings-win");
+  document.title = "墨悦 · 设置";
+  const app = document.getElementById("app");
+  for (const id of ["shell", "dock", "dropVeil"]) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = "none";
+  }
+  const tb = document.getElementById("titlebar");
+  if (tb) {
+    tb.innerHTML = `<div class="tb-drag" id="dragRegion"><span class="tb-win-title">设置</span></div>
+      <div class="win-controls">
+        <button class="wbtn" id="setWinMin" title="最小化" aria-label="最小化"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+        <button class="wbtn wbtn-close" id="setWinClose" title="关闭" aria-label="关闭"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+      </div>`;
+    tb.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      if (e.target.closest("button, input, select, a")) return;
+      invoke("settings_drag").catch(() => {});
+    });
+    document.getElementById("setWinMin")?.addEventListener("click", () => invoke("settings_win_min").catch(() => {}));
+    document.getElementById("setWinClose")?.addEventListener("click", () => invoke("settings_close").catch(() => {}));
+  }
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      invoke("settings_close").catch(() => {});
+    }
+  });
+  app.hidden = false;
+  const { openSettings } = await import("./settings.js");
+  openSettings();
+  // 主窗口再次点击「设置」时：刷新数据并跳到请求的分类。
+  listen("settings-tab", async (e) => {
+    const tab = e?.payload || "";
+    if (!tab) return;
+    try {
+      await reloadState();
+    } catch {}
+    const mod = await import("./settings.js");
+    mod.openSettings(tab);
+  });
+  listen("settings-reload", async () => {
+    try {
+      await reloadState();
+    } catch {}
+    const mod = await import("./settings.js");
+    mod.openSettings();
+  });
+  // 主窗口修改了设置（如阅读器里调字号）：设置窗口静默同步数据。
+  listen("settings-changed", async (e) => {
+    if (e?.payload?.from === ROLE) return;
+    try {
+      await reloadState();
+    } catch {}
+  });
+}
+
 async function boot() {
-  invoke("ui_ready").catch(() => {});
   const bootEl = document.getElementById("boot");
   const app = document.getElementById("app");
   try {
-    const [data] = await Promise.all([invoke("bootstrap"), delay(140)]);
-    state.settings = { ...DEFAULTS, ...(data.settings || {}) };
-    state.settings.writingMode = "horizontal";
-    state.library = data.library || [];
-    state.stats = data.stats || { days: {}, slots: {} };
-    state.fonts = data.fonts || [];
-    state.systemFonts = data.systemFonts || [];
-    state.version = APP_VERSION;
+    if (ROLE !== "settings") invoke("ui_ready").catch(() => {});
+    const [, data] = await Promise.all([delay(140), invoke("bootstrap")]);
+    await reloadState(data);
+    if (ROLE === "settings") {
+      state.unlocked = false;
+      await setupSettingsWindow();
+      bootEl.classList.add("done");
+      setTimeout(() => bootEl.remove(), 620);
+      return;
+    }
     state.unlocked = false;
-    state.dataDir = data.dataDir || "";
-    applyAppearance();
     bindShell();
     renderView("library");
     app.hidden = false;
