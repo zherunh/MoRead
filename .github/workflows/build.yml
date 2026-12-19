@@ -221,42 +221,28 @@ jobs:
         working-directory: MoRead_iOS_HD
         run: cargo tauri ios init --ci
 
-      - name: Build Rust staticlib + Xcode app
+      - name: Build IPA (Tauri CLI, unsigned)
         working-directory: MoRead_iOS_HD
         run: |
           set -e
-          ls gen/apple
-          PROJ=$(ls -d gen/apple/*.xcodeproj | head -n 1)
-          echo "Project: $PROJ"
-          xcodebuild -list -project "$PROJ"
-          SCHEME=$(xcodebuild -list -project "$PROJ" | awk '/Schemes:/{f=1;next} f&&NF{print $1;exit}')
-          echo "Scheme: $SCHEME"
-          xcodebuild \
-            -project "$PROJ" \
-            -scheme "$SCHEME" \
-            -configuration Release \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build/xcode \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO \
-            build
+          cargo tauri ios build --no-sign
+          find . -name '*.ipa' -print
 
       - name: Package unsigned IPA
         run: |
           set -e
-          PRODUCTS="MoRead_iOS_HD/build/xcode/Build/Products/Release-iphoneos"
-          APP=$(find "$PRODUCTS" -maxdepth 1 -name '*.app' -type d | head -n 1)
+          IPA=$(find MoRead_iOS_HD -name '*.ipa' | head -n 1)
+          test -n "$IPA"
+          echo "Found IPA: $IPA"
+          rm -rf dist/ipa_hd && mkdir -p dist/ipa_hd/unz
+          unzip -q "$IPA" -d dist/ipa_hd/unz
+          APP=$(find dist/ipa_hd/unz/Payload -maxdepth 1 -name '*.app' -type d | head -n 1)
           test -n "$APP"
           echo "App: $APP"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 墨悦 HD" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 墨悦 HD" "$APP/Info.plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string 墨悦 HD" "$APP/Info.plist" || true
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.17" "$APP/Info.plist" || true
           codesign --force --sign - --timestamp=none "$APP"
-          mkdir -p dist/ipa_hd/Payload
-          rm -rf dist/ipa_hd/Payload/*
-          cp -R "$APP" dist/ipa_hd/Payload/
-          ( cd dist/ipa_hd && zip -qry "$GITHUB_WORKSPACE/dist/MoRead_iOS_HD_${VERSION}.ipa" Payload )
+          ( cd dist/ipa_hd/unz && zip -qry "$GITHUB_WORKSPACE/dist/MoRead_iOS_HD_${VERSION}.ipa" Payload )
           ls -la dist
 
       - uses: actions/upload-artifact@v4
