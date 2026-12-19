@@ -1,6 +1,6 @@
 window.MR = window.MR || {};
 
-/* WebDAV 同步（v1.10 恢复）：连接测试、上传备份、从云端恢复、双向合并。
+/* WebDAV 同步（v1.17 恢复）：连接测试、上传备份、从云端恢复、双向合并。
    云端目录布局与桌面端一致：<根地址>/MoRead/{library.json, settings.json, stats.json, books/<id>.zip}
    网络请求经由 MR.bridge（Android 走原生 HttpURLConnection / raw socket，浏览器回退 fetch）。 */
 MR.sync = (function () {
@@ -40,13 +40,13 @@ MR.sync = (function () {
     const headers = Object.assign({}, opt.headers || {});
     const a = authHeader();
     if (a) headers["Authorization"] = a;
-    headers["User-Agent"] = "MoRead/1.10";
+    headers["User-Agent"] = "MoRead/1.17";
     const r = await MR.bridge.http(url, { method: method, headers: headers, body: opt.body, timeout: opt.timeout || 60000 });
     if (r.status === 0) throw new Error("网络请求失败：" + (r.error || "无法连接服务器"));
     return r;
   }
   async function sendBytes(method, url, u8) {
-    const headers = { "Content-Type": "application/octet-stream", "User-Agent": "MoRead/1.10" };
+    const headers = { "Content-Type": "application/octet-stream", "User-Agent": "MoRead/1.17" };
     const a = authHeader();
     if (a) headers["Authorization"] = a;
     const r = await MR.bridge.httpBytes(url, { method: method, headers: headers, body: u8, timeout: 120000 });

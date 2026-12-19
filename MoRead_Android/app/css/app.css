@@ -796,3 +796,106 @@ input[type="range"].rng::-webkit-slider-thumb { -webkit-appearance: none; width:
 .reader-scroll.memorial .reader-content blockquote { border-left: 0; font-style: italic; margin: 0 !important; opacity: .86; }
 .reader-scroll.memorial .reader-content blockquote p { text-indent: 2em; margin: 0; }
 .reader-scroll.memorial .reader-content .end-card { writing-mode: horizontal-tb; width: 300px; max-width: none; margin: 0 !important; }
+
+
+/* ============================ v1.17 动效增强 ============================ */
+@keyframes mrViewIn {
+  from { opacity: 0; transform: translateY(10px) scale(.996); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrCardIn {
+  from { opacity: 0; transform: translateY(14px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrTabPop {
+  0% { transform: scale(.82) translateY(2px); }
+  55% { transform: scale(1.16) translateY(-2px); }
+  100% { transform: none; }
+}
+@keyframes mrPillIn {
+  from { opacity: 0; transform: scale(.7); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrToastIn {
+  0% { opacity: 0; transform: translateY(14px) scale(.9); }
+  60% { opacity: 1; transform: translateY(-2px) scale(1.02); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes mrDialogIn {
+  0% { opacity: 0; transform: scale(.88) translateY(8px); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes mrFabIn {
+  from { opacity: 0; transform: scale(.6) translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrTurnNext {
+  from { opacity: .28; transform: translateX(28px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrTurnPrev {
+  from { opacity: .28; transform: translateX(-28px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrBarGrow {
+  from { transform: scaleY(.05); opacity: .3; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes mrIconSpin {
+  from { transform: rotate(-18deg) scale(.9); opacity: .6; }
+  to { transform: none; opacity: 1; }
+}
+
+/* 切换底部标签：整页轻柔淡入上浮 */
+.view.mr-view-anim { animation: mrViewIn .34s var(--ease-out) both; }
+.view.mr-view-anim > * { animation: mrViewIn .4s var(--ease-out) both; }
+
+/* 书墙卡片交错入场 */
+.books .book-card { animation: mrCardIn .44s var(--ease-out) both; }
+.books .book-card:nth-child(1) { animation-delay: .01s; }
+.books .book-card:nth-child(2) { animation-delay: .04s; }
+.books .book-card:nth-child(3) { animation-delay: .07s; }
+.books .book-card:nth-child(4) { animation-delay: .10s; }
+.books .book-card:nth-child(5) { animation-delay: .13s; }
+.books .book-card:nth-child(6) { animation-delay: .16s; }
+.books .book-card:nth-child(7) { animation-delay: .19s; }
+.books .book-card:nth-child(8) { animation-delay: .22s; }
+.books .book-card:nth-child(9) { animation-delay: .25s; }
+.books .book-card:nth-child(10) { animation-delay: .28s; }
+.books .book-card:nth-child(n+11) { animation-delay: .3s; }
+.book-cover { transition: transform .32s var(--ease-out), box-shadow .32s var(--ease-out); }
+.books:not(.list) .book-card:active .book-cover { transform: scale(.955) translateY(2px); }
+
+/* 底部导航：选中图标弹跳 + 胶囊底缓慢浮现 */
+.tab-item { transition: color .2s var(--ease), transform .16s var(--ease); }
+.tab-item.active svg.ic { animation: mrTabPop .44s var(--ease-out); }
+.tab-item.active::before { animation: mrPillIn .32s var(--ease-out); }
+
+/* 弹层：更柔和的回弹 */
+.sheet { transition: transform .42s cubic-bezier(.2, 1.12, .32, 1); }
+.dialog { transform: scale(.9) translateY(8px); transition: transform .3s cubic-bezier(.2, 1.25, .4, 1); }
+.dialog-wrap.show .dialog { animation: mrDialogIn .3s cubic-bezier(.2, 1.25, .4, 1) both; }
+.toast { animation: mrToastIn .36s cubic-bezier(.2, 1.25, .4, 1); }
+
+/* 悬浮按钮与普通按钮按压 */
+.fab { animation: mrFabIn .4s var(--ease-out) both; transition: transform .16s var(--ease), box-shadow .25s var(--ease); }
+.fab:active { transform: scale(.9) rotate(-4deg); }
+.btn { transition: transform .14s var(--ease), background .2s var(--ease), box-shadow .2s var(--ease), color .2s; }
+.btn:active { transform: scale(.965); }
+.chip { transition: transform .14s var(--ease), background .2s, color .2s; }
+.chip:active { transform: scale(.95); }
+
+/* 统计柱状图生长 */
+.bars .bar i { animation: mrBarGrow .55s var(--ease-out) both; transform-origin: bottom center; }
+
+/* 设置/同步等页面图标渐变过渡 */
+.header .hd-ic, .empty-ico svg { animation: mrIconSpin .45s var(--ease-out) both; }
+
+/* 阅读器切章：方向感滑入 */
+.mr-turn-next { animation: mrTurnNext .34s var(--ease-out) both; }
+.mr-turn-prev { animation: mrTurnPrev .34s var(--ease-out) both; }
+.reader-content.mr-turn-next, .reader-content.mr-turn-prev { animation-duration: .3s; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001s !important; animation-delay: 0s !important; transition-duration: .001s !important; }
+}

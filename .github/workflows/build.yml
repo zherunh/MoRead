@@ -1,0 +1,300 @@
+name: Build & Release v1.17
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "构建完成后创建/更新 GitHub Release"
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERSION: "1.17"
+
+jobs:
+  windows:
+    name: Windows · Tauri
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: MoRead -> target
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Build MoRead.exe
+        working-directory: MoRead
+        run: cargo tauri build --no-bundle
+
+      - name: Collect exe
+        shell: pwsh
+        run: |
+          $cands = @("MoRead\target\release\MoRead.exe", "MoRead\target\release\moRead.exe", "MoRead\target\release\moread.exe")
+          $exe = $cands | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw "未找到编译输出的 exe" }
+          Copy-Item $exe "MoRead\MoRead.exe" -Force
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $exe "dist\MoRead.exe" -Force
+          Get-Item dist\MoRead.exe | Select-Object Name, Length
+
+      - name: Build Setup (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = @(
+            "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",
+            "C:\Program Files\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          $out = Join-Path $env:GITHUB_WORKSPACE "dist"
+          & $iscc "/O$out" "mrd.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoRead-Windows
+          path: |
+            dist/MoRead.exe
+            dist/MoRead_v${{ env.VERSION }}_Setup.exe
+          if-no-files-found: error
+
+  android:
+    name: Android · ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Phone
+            dir: MoRead_Android
+            apk: MoRead_Android_1.17.apk
+          - name: Pad
+            dir: MoRead_Android_Pad
+            apk: MoRead_Android_Pad_1.17.apk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install pureapk
+        run: python -m pip install --upgrade pip pureapk
+
+      - name: Fetch Android build tools
+        run: |
+          set -e
+          mkdir -p "${{ matrix.dir }}/.tools"
+          R8_VER=$(curl -fsSL https://maven.google.com/com/android/tools/r8/maven-metadata.xml | sed -n 's:.*<release>\(.*\)</release>.*:\1:p')
+          echo "R8 version: $R8_VER"
+          curl -fsSL -o "${{ matrix.dir }}/.tools/r8.jar" "https://maven.google.com/com/android/tools/r8/${R8_VER}/r8-${R8_VER}.jar"
+          curl -fsSL -o /tmp/platform-34.zip "https://dl.google.com/android/repository/platform-34_r02.zip"
+          unzip -q /tmp/platform-34.zip -d "${{ matrix.dir }}/.tools"
+          ls -la "${{ matrix.dir }}/.tools"
+
+      - name: Build APK
+        working-directory: ${{ matrix.dir }}
+        run: |
+          set -e
+          python build.py
+          ls -la dist
+          test -f "dist/${{ matrix.apk }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoRead-Android-${{ matrix.name }}
+          path: ${{ matrix.dir }}/dist/${{ matrix.apk }}
+          if-no-files-found: error
+
+  macos:
+    name: macOS · Tauri (Universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: MoRead_MacOS -> target
+          key: macos-universal
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Build .app (universal)
+        working-directory: MoRead_MacOS
+        run: cargo tauri build --target universal-apple-darwin --bundles app
+
+      - name: Package DMG & ZIP
+        run: |
+          set -e
+          APP_DIR="MoRead_MacOS/target/universal-apple-darwin/release/bundle/macos"
+          APP="$APP_DIR/MoRead.app"
+          test -d "$APP"
+          codesign --force --deep --sign - --timestamp=none "$APP" || true
+          mkdir -p dist/dmg
+          cp -R "$APP" dist/dmg/
+          ln -sf /Applications dist/dmg/Applications
+          hdiutil create -volname "MoRead" -srcfolder dist/dmg -ov -format UDZO "dist/MoRead_${VERSION}_macOS_universal.dmg"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/MoRead_${VERSION}_macOS_universal.zip"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoRead-macOS
+          path: |
+            dist/MoRead_1.17_macOS_universal.dmg
+            dist/MoRead_1.17_macOS_universal.zip
+          if-no-files-found: error
+
+  ios:
+    name: iOS · Phone (WKWebView)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build unsigned IPA
+        run: |
+          set -e
+          bash MoRead_iOS/ios/build_ipa.sh "$GITHUB_WORKSPACE/dist/MoRead_iOS_${VERSION}.ipa"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoRead-iOS
+          path: dist/MoRead_iOS_1.17.ipa
+          if-no-files-found: error
+
+  ios-hd:
+    name: iOS HD · Tauri (iPad)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: MoRead_iOS_HD -> target
+          key: ios-hd
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Init iOS Xcode project
+        working-directory: MoRead_iOS_HD
+        run: cargo tauri ios init --ci
+
+      - name: Build Rust staticlib + Xcode app
+        working-directory: MoRead_iOS_HD
+        run: |
+          set -e
+          ls gen/apple
+          xcodebuild -list -project gen/apple/MoReadHD.xcodeproj
+          xcodebuild \
+            -project gen/apple/MoReadHD.xcodeproj \
+            -scheme MoReadHD \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/xcode \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          set -e
+          PRODUCTS="MoRead_iOS_HD/build/xcode/Build/Products/Release-iphoneos"
+          APP="$PRODUCTS/MoReadHD.app"
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName 墨悦 HD" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.17" "$APP/Info.plist" || true
+          codesign --force --sign - --timestamp=none "$APP"
+          mkdir -p dist/ipa_hd/Payload
+          rm -rf dist/ipa_hd/Payload/*
+          cp -R "$APP" dist/ipa_hd/Payload/
+          ( cd dist/ipa_hd && zip -qry "$GITHUB_WORKSPACE/dist/MoRead_iOS_HD_${VERSION}.ipa" Payload )
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MoRead-iOS-HD
+          path: dist/MoRead_iOS_HD_1.17.ipa
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    needs: [windows, android, macos, ios, ios-hd]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.release == 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Collect files
+        run: |
+          set -e
+          mkdir -p out
+          find release-assets -type f -print
+          cp release-assets/MoRead-Windows/MoRead.exe out/
+          cp release-assets/MoRead-Windows/MoRead_v1.17_Setup.exe out/
+          cp release-assets/MoRead-Android-Phone/MoRead_Android_1.17.apk out/
+          cp release-assets/MoRead-Android-Pad/MoRead_Android_Pad_1.17.apk out/
+          cp release-assets/MoRead-macOS/* out/
+          cp release-assets/MoRead-iOS/MoRead_iOS_1.17.ipa out/
+          cp release-assets/MoRead-iOS-HD/MoRead_iOS_HD_1.17.ipa out/
+          ls -la out
+
+      - name: Create / update release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.17
+          name: 墨悦 MoRead v1.17
+          body_path: docs/releases/v1.17.md
+          draft: false
+          prerelease: false
+          files: out/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

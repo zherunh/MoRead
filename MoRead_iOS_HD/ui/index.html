@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="neu" data-mode="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨悦 · MoRead</title>
+<link rel="stylesheet" href="./css/base.css">
+<link rel="stylesheet" href="./css/views.css">
+</head>
+<body>
+<div class="boot" id="boot">
+  <div class="boot-mark">
+    <img src="./assets/logo.png" alt="">
+  </div>
+  <div class="boot-name">墨悦</div>
+  <div class="boot-sub">版本 1.17</div>
+  <div class="boot-track"><i></i></div>
+</div>
+
+<div class="app" id="app" hidden>
+  <header class="titlebar" id="titlebar" data-tauri-drag-region>
+    <div class="tb-drag" id="dragRegion"></div>
+    <div class="win-controls">
+      <button class="wbtn" id="winMin" title="最小化" aria-label="最小化"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+      <button class="wbtn" id="winMax" title="最大化" aria-label="最大化"><svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1"/></svg></button>
+      <button class="wbtn wbtn-close" id="winClose" title="关闭" aria-label="关闭"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+    </div>
+  </header>
+
+  <div class="shell" id="shell">
+    <nav class="rail" id="rail"></nav>
+    <main class="main" id="main"></main>
+  </div>
+
+  <nav class="dock" id="dock" aria-label="主导航"></nav>
+
+  <div class="drop-veil" id="dropVeil">
+    <div class="drop-card">
+      <div class="drop-ico"><svg viewBox="0 0 48 48"><path d="M24 32V10m0 0-8 8m8-8 8 8"/><path d="M8 30v8a2 2 0 0 0 2 2h28a2 2 0 0 0 2-2v-8"/></svg></div>
+      <div class="drop-title">松开即可导入</div>
+      <div class="drop-sub">支持 EPUB、TXT、Markdown、FB2、HTML</div>
+    </div>
+  </div>
+</div>
+
+<div id="overlayRoot"></div>
+<div id="toastRoot" class="toast-root"></div>
+<div id="spriteRoot"></div>
+
+<script>
+(function () {
+  var mobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  window.__MR_MOBILE__ = mobile;
+  if (mobile) { document.documentElement.classList.add("mobile"); }
+})();
+</script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
+
+

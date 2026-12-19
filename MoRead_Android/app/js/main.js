@@ -86,6 +86,12 @@ MR.main = (function () {
     view.scrollTop = 0;
     renderView();
     view.scrollTop = 0;
+    // v1.17：切换标签时的轻柔入场动效（重新触发需先移除类并强制回流）
+    try {
+      view.classList.remove("mr-view-anim");
+      void view.offsetWidth;
+      view.classList.add("mr-view-anim");
+    } catch (e) {}
   }
 
   /* ============================ 启动 ============================ */

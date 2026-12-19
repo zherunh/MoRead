@@ -2757,3 +2757,104 @@ body.settings-win { --tb-h: 34px; }
   .settings-side { min-width: 0; }
   .settings-main { min-width: 0; }
 }
+
+
+/* ============================ v1.17 动效增强 ============================ */
+@keyframes mrRailPop {
+  0% { transform: scale(.82) translateY(1px); }
+  55% { transform: scale(1.16) translateY(-1px); }
+  100% { transform: none; }
+}
+@keyframes mrTabPanelIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrChapterNext {
+  from { opacity: .25; transform: translateX(26px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrChapterPrev {
+  from { opacity: .25; transform: translateX(-26px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrBarGrow {
+  from { transform: scaleY(.04); opacity: .25; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes mrSheen {
+  from { transform: translateX(-130%) skewX(-14deg); }
+  to { transform: translateX(150%) skewX(-14deg); }
+}
+@keyframes mrFloatIn {
+  from { opacity: 0; transform: translateY(10px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes mrPulseSoft {
+  0%, 100% { opacity: .55; }
+  50% { opacity: 1; }
+}
+
+/* 侧栏选中项图标弹跳 */
+.rail-item .rail-ico svg { transform-origin: center; }
+.rail-item.active .rail-ico svg { animation: mrRailPop .44s var(--ease-out); }
+.rail-ghost, .rail-settings { transition: background var(--dur) var(--ease), color var(--dur), transform .16s var(--ease); }
+.rail-ghost:active, .rail-settings:active { transform: scale(.95); }
+
+/* 书墙：交错入场 + 封面扫光 + 悬停层次 */
+.book-grid > .book-card:nth-child(1) { animation-delay: .01s; }
+.book-grid > .book-card:nth-child(2) { animation-delay: .04s; }
+.book-grid > .book-card:nth-child(3) { animation-delay: .07s; }
+.book-grid > .book-card:nth-child(4) { animation-delay: .10s; }
+.book-grid > .book-card:nth-child(5) { animation-delay: .13s; }
+.book-grid > .book-card:nth-child(6) { animation-delay: .16s; }
+.book-grid > .book-card:nth-child(7) { animation-delay: .19s; }
+.book-grid > .book-card:nth-child(8) { animation-delay: .22s; }
+.book-grid > .book-card:nth-child(9) { animation-delay: .25s; }
+.book-grid > .book-card:nth-child(10) { animation-delay: .28s; }
+.book-grid > .book-card:nth-child(n+11) { animation-delay: .3s; }
+.book-cover::after {
+  content: "";
+  position: absolute;
+  top: -20%; bottom: -20%; left: 0;
+  width: 46%;
+  background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, .30) 48%, transparent 100%);
+  transform: translateX(-130%) skewX(-14deg);
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+}
+.book-card:hover .book-cover::after { opacity: 1; animation: mrSheen .8s var(--ease-out); }
+.book-card:hover { z-index: 2; }
+
+/* 阅读器：切章方向滑入（覆盖旧的纯淡入） */
+.chapter-enter.chapter-next { animation: mrChapterNext .36s var(--ease-out) both; }
+.chapter-enter.chapter-prev { animation: mrChapterPrev .36s var(--ease-out) both; }
+
+/* 设置页签切换：内容区柔和上浮 */
+.settings-content > * { animation: mrTabPanelIn .3s var(--ease-out) both; }
+.settings-tab { transition: background var(--dur) var(--ease), color var(--dur), transform .14s var(--ease); }
+.settings-tab:active { transform: scale(.97); }
+
+/* 统计柱状图生长 */
+.chart-bar i, .st-bar i { animation: mrBarGrow .6s var(--ease-out) both; transform-origin: bottom center; }
+.chart-bar:nth-child(2n) i, .st-bar:nth-child(2n) i { animation-delay: .04s; }
+.chart-bar:nth-child(3n) i, .st-bar:nth-child(3n) i { animation-delay: .08s; }
+
+/* 按钮按压反馈 */
+.btn, .icon-btn, .chip, .wbtn { transition: transform .14s var(--ease), background var(--dur), color var(--dur), box-shadow var(--dur); }
+.btn:active, .icon-btn:active, .chip:active { transform: scale(.96); }
+
+/* 弹层内容轻柔入场 */
+.modal, .palette-panel, .sheet-panel { animation: mrFloatIn .3s var(--ease-out) both; }
+
+/* 主题切换时的全局柔和过渡（由 store.js 在切换瞬间临时挂上 theme-anim） */
+html.theme-anim, html.theme-anim *, html.theme-anim *::before, html.theme-anim *::after {
+  transition: background-color .42s var(--ease), color .42s var(--ease), border-color .42s var(--ease), box-shadow .42s var(--ease), fill .42s var(--ease) !important;
+}
+
+/* 播放/加载中的柔光呼吸（用于骨架与进度指示） */
+.reader-loading, .spinner-soft { animation: mrPulseSoft 1.5s var(--ease) infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001s !important; animation-delay: 0s !important; transition-duration: .001s !important; }
+}

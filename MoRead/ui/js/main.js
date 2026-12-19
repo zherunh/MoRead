@@ -39,7 +39,7 @@ const NAV = [
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const APP_VERSION = "1.10";
+const APP_VERSION = "1.17";
 
 /** 设置页改为独立窗口（类似阅读小窗），不再在主窗口内弹层。 */
 function openSettingsWindow(tab = "") {

@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "MoRead",
+  "version": "1.17.0",
+  "identifier": "com.moread.macos",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "墨悦",
+        "width": 1340,
+        "height": 860,
+        "minWidth": 360,
+        "minHeight": 480,
+        "center": true,
+        "decorations": false,
+        "transparent": false,
+        "shadow": true,
+        "dragDropEnabled": true,
+        "visible": false,
+        "backgroundColor": "#101318"
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
+    "fileAssociations": [
+      { "ext": ["epub", "txt", "mobi", "azw3", "fb2"], "name": "电子书", "description": "使用墨悦打开" }
+    ],
+    "macOS": {
+      "minimumSystemVersion": "10.15",
+      "dmg": {
+        "windowSize": { "width": 540, "height": 380 },
+        "appPosition": { "x": 150, "y": 190 },
+        "applicationFolderPosition": { "x": 390, "y": 190 }
+      }
+    }
+  }
+}

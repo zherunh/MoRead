@@ -33,3 +33,15 @@ MoRead_Android_Pad/.tools/
 MoRead_Android_Pad/build/
 MoRead_Android_Pad/dist/
 *.apk
+
+# macOS / iOS / iOS HD ports: local build output (not committed)
+MoRead_MacOS/target/
+MoRead_MacOS/gen/
+MoRead_MacOS/build/
+MoRead_iOS/build/
+MoRead_iOS_HD/target/
+MoRead_iOS_HD/gen/
+MoRead_iOS_HD/build/
+/dist/
+*.ipa
+*.dmg

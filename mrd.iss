@@ -1,9 +1,9 @@
 ﻿; MoRead 安装脚本（Inno Setup 6 / 7）
-; 版本 v1.10：安装包只包含 MoRead.exe 与纯文本说明 INSTALL-NOTICE.txt。
+; 版本 v1.17：安装包只包含 MoRead.exe 与纯文本说明 INSTALL-NOTICE.txt。
 ; 清单位置：D:\mainly\table\project\Foryereader\mrd.iss
 ; 输出位置：..\pickup（即 D:\mainly\table\project\pickup）
 #define MyAppName "MoRead"
-#define MyAppVersion "1.10"
+#define MyAppVersion "1.17"
 #define MyAppPublisher "Forye"
 #define MyAppExeName "MoRead.exe"
 
@@ -13,8 +13,8 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-VersionInfoVersion=1.10.0.0
-VersionInfoProductVersion=1.10.0
+VersionInfoVersion=1.17.0.0
+VersionInfoProductVersion=1.17.0
 VersionInfoDescription=墨悦 MoRead {#MyAppVersion} 安装程序
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
@@ -34,7 +34,7 @@ ChangesAssociations=yes
 CloseApplications=yes
 RestartApplications=no
 OutputDir=..\pickup
-OutputBaseFilename=MoRead_v1.10_Setup
+OutputBaseFilename=MoRead_v1.17_Setup
 SetupIconFile=MoRead\icons\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName}

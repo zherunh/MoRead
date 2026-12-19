@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨悦小窗</title>
+<link rel="stylesheet" href="./css/mini.css">
+</head>
+<body>
+<div class="mini" id="mini">
+  <header class="m-top">
+    <div class="m-drag" id="mDrag" data-tauri-drag-region>
+      <span class="m-grip" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <span class="m-title" id="mTitle">正在打开…</span>
+    </div>
+    <div class="m-acts">
+      <button class="m-btn" id="mPrev" title="上一章 / 上一屏" aria-label="上一章">
+        <svg viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></svg>
+      </button>
+      <button class="m-btn" id="mNext" title="下一章 / 下一屏" aria-label="下一章">
+        <svg viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></svg>
+      </button>
+      <button class="m-btn" id="mPin" title="置顶（再按取消）" aria-label="置顶">
+        <svg viewBox="0 0 24 24"><path d="M9 4h6l-1 5 3 3v2H7v-2l3-3-1-5Z"/><path d="M12 14v6"/></svg>
+      </button>
+      <button class="m-btn" id="mSet" title="小窗设置" aria-label="小窗设置">
+        <svg viewBox="0 0 24 24"><path d="M4 7h8m4 0h4M4 12h3m4 0h9M4 17h10m4 0h2"/><circle cx="14" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>
+      </button>
+      <button class="m-btn m-close" id="mClose" title="收起小窗" aria-label="收起小窗">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="m-body" id="mBody">
+    <article class="m-chapter" id="mContent"></article>
+  </main>
+
+  <footer class="m-foot">
+    <span class="m-label" id="mLabel">—</span>
+    <div class="m-prog"><i id="mBar"></i></div>
+    <span class="m-pct" id="mPct">0%</span>
+  </footer>
+
+  <section class="m-settings" id="mSettings" hidden>
+    <div class="ms-head"><b>小窗排版</b><span>只影响这个小窗</span></div>
+
+    <div class="ms-row">
+      <label>底色</label>
+      <div class="ms-chips" id="msBg">
+        <button data-mbg="" title="小窗默认底色">默认</button>
+        <button data-mbg="#F6F0E4" style="--sw:#F6F0E4">纸白</button>
+        <button data-mbg="#EAEFE3" style="--sw:#EAEFE3">豆绿</button>
+        <button data-mbg="#1C2026" style="--sw:#1C2026">墨黑</button>
+      </div>
+    </div>
+
+    <div class="ms-row"><label>透明度</label><input type="range" id="msOpacity" min="45" max="100" step="1"><span class="ms-val" id="msOpacityVal">96%</span></div>
+    <div class="ms-row"><label>字号</label><input type="range" id="msSize" min="12" max="30" step="1"><span class="ms-val" id="msSizeVal">18px</span></div>
+    <div class="ms-row"><label>行距</label><input type="range" id="msLh" min="1.4" max="2.6" step="0.05"><span class="ms-val" id="msLhVal">1.9</span></div>
+    <div class="ms-row"><label>段距</label><input type="range" id="msGap" min="0.4" max="2" step="0.05"><span class="ms-val" id="msGapVal">1.00</span></div>
+    <div class="ms-row"><label>内边距</label><input type="range" id="msMargin" min="10" max="60" step="1"><span class="ms-val" id="msMarginVal">28px</span></div>
+
+    <div class="ms-row">
+      <label>字体</label>
+      <select id="msFont">
+        <option value="serif">宋体</option>
+        <option value="sans">黑体</option>
+        <option value="kai">楷体</option>
+        <option value="fzxbs">方正小标宋</option>
+      </select>
+    </div>
+
+    <div class="ms-row">
+      <label>自动翻页</label>
+      <select id="msTurn">
+        <option value="0">关闭</option>
+        <option value="10">10 秒</option>
+        <option value="20">20 秒</option>
+        <option value="30">30 秒</option>
+        <option value="60">60 秒</option>
+      </select>
+    </div>
+
+    <div class="ms-row">
+      <label>总在最前</label>
+      <button class="ms-switch" id="msTop" aria-label="总在最前"></button>
+    </div>
+  </section>
+</div>
+<script type="module" src="./js/mini.js"></script>
+</body>
+</html>
+
+

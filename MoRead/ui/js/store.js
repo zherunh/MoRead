@@ -381,10 +381,22 @@ export function applyAppearance() {
   const s = state.settings;
   normalizeCssLibrary();
   const root = document.documentElement;
+  const prevLook = [root.dataset.theme, root.dataset.mode, root.dataset.contrast].join("|");
   root.dataset.theme = s.theme || "neu";
   const mode = s.mode || (s.dark ? "night" : "day");
   root.dataset.mode = modeToAttr(mode);
   root.dataset.contrast = s.highContrast ? "high" : "normal";
+  // v1.17：主题/明暗/高对比切换时短暂开启全局柔和过渡
+  const nextLook = [root.dataset.theme, root.dataset.mode, root.dataset.contrast].join("|");
+  if (prevLook !== nextLook) {
+    try {
+      root.classList.remove("theme-anim");
+      void root.offsetWidth;
+      root.classList.add("theme-anim");
+      clearTimeout(window.__themeAnimTimer);
+      window.__themeAnimTimer = setTimeout(() => root.classList.remove("theme-anim"), 520);
+    } catch (e) {}
+  }
   // 纸质（自然有机）主题使用固定配色，不被自定义主题色覆盖。
   applyAccent((s.theme || "neu") === "paper" ? "" : s.accent || "");
   applyBgColor(s.bgColor || "");

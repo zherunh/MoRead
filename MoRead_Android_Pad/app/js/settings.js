@@ -67,7 +67,7 @@ MR.settings = (function () {
     const provName = ({ deepseek: "DeepSeek", openai: "OpenAI", moonshot: "Kimi", zhipu: "智谱", siliconflow: "硅基流动", ollama: "Ollama", custom: "自定义" }[ai.provider] || "未配置") + (ai.apiKey ? " · " + (ai.model || "") : "");
     const feeds = (s.rssFeeds || []).length;
     const cats = allCategories();
-    let ver = "1.10";
+    let ver = "1.17";
     try { ver = MR.bridge.version() || ver; } catch (e) {}
     const davSub = s.davUrl ? "已配置 · " + String(s.davUrl).replace(/^https?:\/\//i, "").replace(/\/+$/, "").slice(0, 26) : "坚果云 / Nextcloud 等 WebDAV 服务";
 
@@ -412,7 +412,7 @@ MR.settings = (function () {
     try {
       const s = S();
       const data = {
-        app: "MoRead", platform: "android", version: "1.10", exportedAt: new Date().toISOString(),
+        app: "MoRead", platform: "android", version: "1.17", exportedAt: new Date().toISOString(),
         settings: s, ai: state().ai, stats: state().stats,
         books: state().library.map((b) => { const c = Object.assign({}, b); delete c.__saveTimer; return c; }),
         chat: (function () { try { return JSON.parse(localStorage.getItem("moread.chat.v1") || "[]"); } catch (e) { return []; } })(),
@@ -474,7 +474,7 @@ MR.settings = (function () {
 
   /* ============================ 关于 ============================ */
   function openAbout() {
-    let ver = "1.10";
+    let ver = "1.17";
     try { ver = MR.bridge.version() || ver; } catch (e) {}
     openSubpage("关于墨悦", (body) => {
       body.innerHTML =

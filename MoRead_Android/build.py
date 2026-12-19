@@ -10,7 +10,7 @@
   4. pureapk / pyapk（纯 Python APK 引擎）完成对齐、打包、v1+v2 签名
 
 用法：
-    python build.py                # 构建 release APK 到 dist/MoRead_Android_1.10.apk
+    python build.py                # 构建 release APK 到 dist/MoRead_Android_1.17.apk
     python build.py --no-icons     # 跳过图标生成（沿用上次结果）
 """
 from __future__ import annotations
@@ -36,8 +36,8 @@ DIST = ROOT / "dist"
 
 PKG = "com.moread.android"
 APP_NAME = "墨悦"
-VERSION_NAME = "1.10"
-VERSION_CODE = 2
+VERSION_NAME = "1.17"
+VERSION_CODE = 3
 APK_NAME = f"MoRead_Android_{VERSION_NAME}.apk"
 KEYSTORE = ANDROID / "moread-release.keystore"
 KS_PASS = "moread2026"

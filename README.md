@@ -2,33 +2,36 @@
 
 <p align="center"><img src="MoRead/ui/assets/logo.png" width="104" alt="墨悦"></p>
 
-<p align="center"><strong>MoRead</strong><br>本地优先的多端电子书阅读器 · Windows 桌面 / Android 手机 / Android Pad</p>
+<p align="center"><strong>MoRead</strong><br>本地优先的多端电子书阅读器 · Windows / macOS / Android / Android Pad / iOS / iPadOS HD</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-1.10-6C79F0?style=flat-square" alt="Version">
+  <img src="https://img.shields.io/badge/version-1.17-6C79F0?style=flat-square" alt="Version">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square" alt="License"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D4?style=flat-square" alt="Platform">
-  <img src="https://img.shields.io/badge/platform-Android%206%2B-3DDC84?style=flat-square" alt="Platform">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Android%20%7C%20iOS-0078D4?style=flat-square" alt="Platform">
   <img src="https://img.shields.io/badge/Tauri-2-24C8DB?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2">
 </p>
 
-墨悦是一款本地电子书阅读器，面向长时间阅读场景。书库、进度、笔记与统计均保存在本机，无需账号，不依赖网络。桌面版基于 Rust、Tauri 2 与 WebView2 构建；Android 版为纯 WebView 架构（原生 JavaScript + 很薄的 Java 桥接），不依赖 Gradle / Android Studio，用 `build.py` + `pureapk` 一条命令即可出包。
+墨悦是一款本地电子书阅读器，面向长时间阅读场景。书库、进度、笔记与统计均保存在本机，无需账号，不依赖网络。Windows / macOS 桌面版与 iPad HD 版基于 Rust、Tauri 2 构建；Android 手机版 / Pad 版与 iPhone 版为纯 WebView 架构（原生 JavaScript + 很薄的 Java / Swift 桥接），不依赖 Gradle / Android Studio / Xcode 工程文件，一条命令即可出包。
 
-> **v1.10 暂未上传 GitHub Release**，成品见各目录 `dist/` 与 `MoRead/MoRead.exe`。本版发布说明见 [docs/releases/v1.10.md](docs/releases/v1.10.md)，安装与使用声明见 [INSTALL-NOTICE.md](INSTALL-NOTICE.md)（安装包内为纯文本版 `INSTALL-NOTICE.txt`）。
+> **v1.17 已加入 macOS、iOS 与 iPadOS HD 三端，并上线 GitHub Actions 全自动多端构建**。各端由 CI 在真实 macOS / Windows / Linux 运行器上编译，成品见 GitHub Release。本版发布说明见 [docs/releases/v1.17.md](docs/releases/v1.17.md)，安装与使用声明见 [INSTALL-NOTICE.md](INSTALL-NOTICE.md)（安装包内为纯文本版 `INSTALL-NOTICE.txt`）。
 
-## 一、三端一览
+## 一、六端一览
 
 | 版本 | 目录 | 平台 | 包名 / 产物 | 版本 |
 | --- | --- | --- | --- | --- |
-| Windows 桌面版 | [`MoRead/`](MoRead/) | Windows 10/11 x64（WebView2） | `MoRead.exe`（便携单文件，约 10 MB） | 1.10 |
-| Android 手机版 | [`MoRead_Android/`](MoRead_Android/) | Android 6.0+（minSdk 23 / targetSdk 34） | `com.moread.android` → `dist/MoRead_Android_1.10.apk`（约 7.0 MB） | 1.10 |
-| Android Pad 定制版 | [`MoRead_Android_Pad/`](MoRead_Android_Pad/) | Android 6.0+，横竖屏自适应 | `com.moread.pad` → `dist/MoRead_Android_Pad_1.10.apk`（约 7.0 MB） | 1.10 |
+| Windows 桌面版 | [`MoRead/`](MoRead/) | Windows 10/11 x64（WebView2） | `MoRead.exe` 便携版 + `MoRead_v1.17_Setup.exe` 安装包 | 1.17 |
+| macOS 桌面版 | [`MoRead_MacOS/`](MoRead_MacOS/) | macOS 10.15+（Apple Silicon / Intel 通用） | `MoRead_1.17_macOS_universal.dmg`（另附 `.zip`） | 1.17 |
+| Android 手机版 | [`MoRead_Android/`](MoRead_Android/) | Android 6.0+（minSdk 23 / targetSdk 34） | `com.moread.android` → `MoRead_Android_1.17.apk` | 1.17 |
+| Android Pad 版 | [`MoRead_Android_Pad/`](MoRead_Android_Pad/) | Android 6.0+，横竖屏自适应 | `com.moread.pad` → `MoRead_Android_Pad_1.17.apk` | 1.17 |
+| iOS 手机版 | [`MoRead_iOS/`](MoRead_iOS/) | iOS / iPadOS 14.0+ | `com.moread.ios` → `MoRead_iOS_1.17.ipa`（未签名，需自签） | 1.17 |
+| iOS HD 版（iPad） | [`MoRead_iOS_HD/`](MoRead_iOS_HD/) | iPadOS 14.0+ | `com.moread.ioshd` → `MoRead_iOS_HD_1.17.ipa`（未签名，需自签） | 1.17 |
 
-手机版与 Pad 版包名不同，可在同一台设备上共存安装；Pad 版 APK 也可直接装在手机上。
+- 手机版与 Pad 版 Android 包名不同，可在同一台设备上共存安装。
+- iOS 手机版是 Android 手机版前端的直接移植（同一套移动端 UI + Swift WKWebView 原生壳）；iOS HD 版移植 Windows 桌面端的界面与 Rust 后端，按 iPad 触控场景裁掉了无法使用的桌面专属功能（见下文对照表）。
 
 ## 二、界面
 
-Windows 桌面版包含书架、阅读页、独立设置窗口与 AI 问答页。截图使用示例书库，不含个人数据。【不保证为最新版截图】
+Windows / macOS 桌面版包含书架、阅读页、独立设置窗口与 AI 问答页。截图使用示例书库，不含个人数据。【不保证为最新版截图】
 
 <p align="center">
   <img src="docs/screenshots/home.webp" alt="墨悦书架" width="100%">
@@ -43,55 +46,83 @@ Windows 桌面版包含书架、阅读页、独立设置窗口与 AI 问答页�
   <img src="docs/screenshots/ai.webp" alt="墨悦 AI 问答" width="100%">
 </p>
 
-Android 手机版与 Pad 版全部 UI 为移动端重写：手机版为底部五栏 Tab + 底部弹层；Pad 版在横屏/大屏下沿用桌面式侧栏与书架多列布局，竖屏和手机上自动切换为紧凑布局。
+Android 手机版、Pad 版与 iOS 手机版全部 UI 为移动端重写：手机为底部五栏 Tab + 底部弹层；Pad 版在横屏/大屏下沿用桌面式侧栏与书架多列布局。iOS HD 版沿用桌面式的侧栏 + 书架 + 设置面板（设置以应用内覆盖层打开）。
 
 ## 三、安装
 
 ### Windows 桌面版
 
-系统要求：Windows 10 / 11（x64），以及 Microsoft Edge WebView2 Runtime（系统通常已预装）。直接运行 `MoRead/MoRead.exe`（或 `MoRead/target/release/moread.exe`），或使用仓库根目录 `mrd.iss` 编译的安装包（Inno Setup 6 / 7，输出到 `..\pickup\MoRead_v1.10_Setup.exe`，可选文件关联与桌面快捷方式）。
+系统要求：Windows 10 / 11（x64），以及 Microsoft Edge WebView2 Runtime（系统通常已预装）。直接运行 `MoRead.exe` 便携版，或使用 `MoRead_v1.17_Setup.exe` 安装包（Inno Setup，可选文件关联与桌面快捷方式，由 `mrd.iss` 生成）。
 
 - 数据目录：程序目录下的 `user\`（不可写时回退到 `%APPDATA%\com.moread.desktop\`）；缓存位于 `temp\`。
-- 数据目录可在「设置 → 存储」中迁移到其他位置；便携模式在 exe 同目录放空的 `moread.portable`，数据写入 `MoReadData\`。
+- 数据目录可在「设置 → 存储」中迁移；便携模式在 exe 同目录放空的 `moread.portable`，数据写入 `MoReadData\`。
 - 支持格式：EPUB、TXT、Markdown、FB2、HTML、带文字层的 PDF、CBZ / ZIP 漫画。
 - 程序未做代码签名。若 Windows 提示「已保护你的电脑」，请选择「更多信息 → 仍要运行」。
 
+### macOS 桌面版
+
+系统要求：macOS 10.15+，Apple Silicon 与 Intel 通用二进制。
+
+- 下载 `MoRead_1.17_macOS_universal.dmg`，把 `MoRead.app` 拖进「应用程序」。
+- 本包为 **ad-hoc 签名、未公证** 的开发版。首次打开若被 Gatekeeper 拦截，请右键 `MoRead.app` → 打开；或在终端执行 `xattr -dr com.apple.quarantine /Applications/MoRead.app` 后重试。
+- 数据目录：`~/Library/Application Support/com.moread.macos/`；缓存：`~/Library/Caches/com.moread.macos/temp/`。
+- 与 Windows 版共用同一套界面与功能（书架、阅读、独立设置窗口、阅读小窗、AI、RSS、WebDAV、番茄书库、系统托盘、老板键等）。系统字体列表在 macOS 上暂为空（可导入字体文件使用）；「打开数据目录」使用 Finder，「打开外部链接」使用默认浏览器。
+- 首次打开会请求「辅助功能 / 输入监控」权限以启用老板键全局快捷键，拒绝不影响其他功能。
+
 ### Android 手机版 / Pad 版
 
-- 手机版：`MoRead_Android/dist/MoRead_Android_1.10.apk`（`com.moread.android`，versionCode 2）。
-- Pad 版：`MoRead_Android_Pad/dist/MoRead_Android_Pad_1.10.apk`（`com.moread.pad`，versionCode 1）。可装在平板或手机，支持横竖屏旋转。
+- 手机版：`MoRead_Android_1.17.apk`（`com.moread.android`，versionCode 3）。
+- Pad 版：`MoRead_Android_Pad_1.17.apk`（`com.moread.pad`，versionCode 2）。可装在平板或手机，支持横竖屏旋转。
 - 两包使用同一签名密钥（`moread2026`），可直接覆盖安装旧版本；包名不同则可同时安装。
 - 首次启动为空书架，点右下角 **＋** 用系统文件选择器导入（可多选）。
 - 国产 ROM 的安全拦截（纯净模式、未知来源等）需手动允许；HarmonyOS NEXT 不支持 APK。
 
+### iOS 手机版 / iOS HD 版
+
+- 系统要求：iOS / iPadOS 14.0+。两个 IPA 均为 **未签名 ad-hoc 包**，不能直接通过 App Store 安装，需要用 AltStore、SideStore、Sideloadly、Impactor 或自购开发者证书重签后安装。
+- iOS 手机版：`MoRead_iOS_1.17.ipa`（`com.moread.ios`），与 Android 手机版相同的移动端界面与功能；原生 Swift 壳内置 `127.0.0.1` 本地 HTTP 服务，因此 IndexedDB / localStorage 持久化与 Android 行为一致。
+- iOS HD 版：`MoRead_iOS_HD_1.17.ipa`（`com.moread.ioshd`，应用名「墨悦 HD」），面向 iPad，还原 Windows 桌面端界面与 Rust 解析后端；首次打开为应用内设置，无需独立窗口。
+- 导入书籍：阅读界面/书架中的「导入」会弹出系统文件选择器（从「文件」App 或 iCloud Drive 选择 EPUB / TXT / MD / FB2 / HTML / PDF / CBZ / ZIP，可多选）；字体导入、设置导入 / 导出也走系统文件选择器。
+- iOS 上卸载重装会清空本地书库与进度，请善用「设置 → 存储 → 数据备份（JSON）」或 WebDAV 同步。
+
 ## 四、功能对照
 
-| 能力 | Windows | Android 手机 | Android Pad |
-| --- | :---: | :---: | :---: |
-| 书库 / 分类 / 搜索 / 排序 / 网格列表 | ✓ | ✓ | ✓（大屏多列） |
-| EPUB / TXT / Markdown / HTML / FB2 / CBZ 导入 | ✓ | ✓ | ✓ |
-| PDF 解析 | ✓ | ✗ | ✗ |
-| 翻页 / 滚动阅读，三主题 × 多显示模式 | ✓ | ✓ | ✓ |
-| 奏折模式（竖排纸页） | ✓ | ✓（v1.10 恢复） | ✓（保留；其余竖排排版移除） |
-| 繁简转换 | ✓ | ✓（v1.10 恢复） | ✓（v1.10 恢复） |
-| 划线 / 笔记 / 书签 / 全书搜索 / 摘录整理 | ✓ | ✓ | ✓ |
-| 阅读统计 / 阅读卡片 | ✓ | ✓ | ✓ |
-| RSS 订阅 / AI 问答 | ✓ | ✓ | ✓ |
-| WebDAV 同步 | ✓ | ✓（v1.10 恢复） | ✓（v1.10 恢复） |
-| 备份导出 / 导入（JSON） | ✓ | ✓ | ✓ |
-| 阅读小窗（独立悬浮窗） | ✓ | ✗ | ✗ |
-| 系统托盘 / 窗口置顶 / 老板键 / 全局快捷键 | ✓ | ✗ | ✗ |
-| 番茄书库（BetterTND） | ✓ | ✗ | ✗ |
-| 数据目录迁移 | ✓ | ✗（以 JSON 备份导出 / 导入替代） | ✗（同手机版） |
-| 拖动导入 / DPI 缩放 / 命令面板 | ✓ | ✗ | ✗ |
-| 系统字体枚举 / 锁屏密码 | ✓ | ✗（字体走文件导入） | ✗（字体走文件导入） |
-| 设置以独立窗口呈现 | ✓（v1.10 改为独立窗口） | ✗（应用内页面） | ✗（应用内页面，无悬浮窗） |
-| 界面缩放（90%–140%） | ✓（v1.10） | — | — |
-| 横竖屏 / 多端尺寸适配 | 窗口响应式 | 竖屏优先 | ✓ 横竖转屏自适应 |
+| 能力 | Windows | macOS | Android 手机 | Android Pad | iOS 手机 | iOS HD |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: |
+| 书库 / 分类 / 搜索 / 排序 / 网格列表 | ✓ | ✓ | ✓ | ✓（大屏多列） | ✓ | ✓ |
+| EPUB / TXT / Markdown / HTML / FB2 / CBZ 导入 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| PDF 解析 | ✓ | ✓ | ✗ | ✗ | ✗ | ✓ |
+| 翻页 / 滚动阅读，三主题 × 多显示模式 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 奏折模式（竖排纸页） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 繁简转换 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 划线 / 笔记 / 书签 / 全书搜索 / 摘录整理 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 阅读统计 / 阅读卡片 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| RSS 订阅 / AI 问答 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| WebDAV 同步 | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 备份导出 / 导入（JSON） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 界面动效（v1.17 增强） | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| 设置以独立窗口 / 小窗呈现 | ✓ | ✓ | ✗（应用内） | ✗（应用内） | ✗（应用内） | ✗（应用内覆盖层） |
+| 界面缩放（90%–140%） | ✓ | ✓ | — | — | — | ✗（由 iPadOS 显示缩放替代） |
+| 阅读小窗（独立悬浮窗） | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ |
+| 系统托盘 / 窗口置顶 / 老板键 / 全局快捷键 | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ |
+| 番茄书库（BetterTND） | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ |
+| 数据目录迁移 / 拖动导入 / 命令面板 | ✓ | ✓ | ✗ | ✗ | ✗（用 JSON 备份替代迁移） | ✗ |
+| 系统字体枚举 / 锁屏密码 | ✓ | 部分（导入字体） | ✗（字体走文件导入） | ✗（字体走文件导入） | ✗（字体走文件导入） | 部分（导入字体） |
+| 横竖屏 / 多端尺寸适配 | 窗口响应式 | 窗口响应式 | 竖屏优先 | ✓ 横竖转屏自适应 | ✓ 竖屏优先 / 可转横屏 | ✓ 横竖屏自适应 |
 
-### 内置字体（手机版 / Pad 版）
+### iOS HD 相对 Windows 桌面版裁剪的功能
 
-两版 Android 只保留以下 4 款内置字体（其余旧内置字体已剔除），另支持用户导入 ttf / otf / woff / woff2：
+iPadOS 只允许应用运行单个前台窗口且没有桌面级窗口管理，「无法使用的功能」直接隐藏而非报错：
+
+- 阅读小窗、系统托盘、老板键 / 全局快捷键、窗口置顶 / 最小化 / 最大化 / 拖拽（标题栏隐藏，界面铺满并适配安全区）。
+- 番茄书库（BetterTND 为 Windows 程序，无法在 iPad 运行）。
+- 独立设置窗口 → 改为应用内覆盖层（侧栏「设置」直接打开）。
+- 数据目录迁移、下载位置选择（iOS 沙盒限制；使用系统文件选择器导出 / 导入设置备份）。
+- 拖拽文件导入（改用系统文件选择器）、命令面板按钮（保留快捷键逻辑，触控下不显示入口）。
+
+### 内置字体（移动端）
+
+Android 手机 / Pad 与 iOS 手机只保留以下 4 款内置字体（其余旧内置字体已剔除），另支持用户导入 ttf / otf / woff / woff2：
 
 | 字体 | 用途 | 文件 |
 | --- | --- | --- |
@@ -100,119 +131,144 @@ Android 手机版与 Pad 版全部 UI 为移动端重写：手机版为底部五
 | 方正小标宋 | 标题 / 展示字体 `fzxbs` | `app/assets/fonts/fzxbs.woff2` |
 | MiSans（Regular / Medium） | 界面字体 `sans` | `app/assets/fonts/MiSans-*.woff2` |
 
-## 五、v1.10 更新要点
+## 五、v1.17 更新要点
 
-### Windows 桌面版（`MoRead/`）
+### 全新平台
 
-- **设置页改为独立窗口**：点击侧栏/底栏「设置」会打开一个类似阅读小窗的独立窗口（无边框、可拖动、最小化、关闭仅隐藏），不再在主窗口内弹层；设置窗口与主窗口实时同步（保存设置后主窗口自动刷新外观与当前视图）。
-- **界面缩放（大小变换适配）**：「设置 → 外观 → 界面大小」提供 90% / 100% / 110% / 125% / 140% 五档，主窗口与设置窗口同步生效，配合窗口响应式断点适配不同尺寸窗口与高分屏。
-- 版本号升级至 1.10（`Cargo.toml` / `tauri.conf.json` / 界面关于页）。
+- **macOS 桌面版（`MoRead_MacOS/`）**：移植自 Windows 版，完整保留全部桌面功能；`windows-sys` 依赖改为仅 Windows 条件编译，`explorer` / `rundll32` 等替换为 macOS 的 `open`，临时目录迁移到 `~/Library/Caches/com.moread.macos/temp`，应用标识 `com.moread.macos`，生成 `.dmg` 与 `.zip` 通用二进制包。
+- **iOS 手机版（`MoRead_iOS/`）**：直接移植 Android 手机版前端，新增 Swift 原生壳（`AppDelegate.swift`、`ViewController.swift`、`LocalServer.swift`）：WKWebView + 127.0.0.1 本地 HTTP 资源服务、`window.AndroidBridge` 兼容层、URLSession 原生网络代理（保留自定义 HTTP 方法 / 二进制 base64 协商头）、系统文件选择器返回真实 `File` 对象、分享面板、触感反馈、状态栏 / 全屏 / 常亮控制、前后台 pause / resume 事件。
+- **iOS HD 版（`MoRead_iOS_HD/`）**：Tauri 2 iOS 移动端工程，复用 Windows 版 Rust 后端与界面；为 iOS 目标增加大量条件编译（托盘、全局快捷键、`rfd` 文件对话框、多窗口命令改为 `tauri-plugin-dialog` / 安全桩函数），前端在 iPad 上以应用内设置覆盖层呈现设置，并隐藏小窗、番茄书库等桌面专属入口。
 
-### Android 手机版（`MoRead_Android/`）
+### 动效增强（Windows / macOS / Android 手机 / Android Pad / iOS 手机 / iOS HD）
 
-- **恢复三项能力**：奏折模式（竖排纸页、横向滚动）、简繁转换（原文 / 简→繁 / 繁→简）、WebDAV 同步（根目录 `MoRead/`，支持连接测试、上传备份、从云端恢复、双向合并、自动同步）。
-- 样式面板与「我的 → 阅读」均可切换奏折与简繁转换。
-- 字体调整为 4 款内置（见上表）+ 自定义导入。
-- 修复翻页版心宽度在居中留白下的测量问题。
+- 切换页面 / 标签：整页轻柔淡入上浮；侧栏 / 底部导航选中图标弹跳，底部选中胶囊缩放浮现。
+- 书墙：卡片交错延迟入场；桌面版封面悬停增加斜向扫光与层次提升；移动端按压封面有回弹缩放。
+- 阅读器：切章按方向滑入（下一章自右、上一章自左淡入）；保留原有分页滑动过渡。
+- 设置：桌面版设置页签切换内容区上浮淡入，页签按钮按压缩放；iOS HD 的设置面板沿用同一动效。
+- 统计：柱状图自底部生长动画（桌面版 `chart-bar` / `st-bar` 与移动端 `bars`）。
+- 弹层与反馈：移动端底部弹层采用带回弹的缓动、对话框弹性缩放 + 淡入、Toast 弹跳入场、FAB 悬浮按钮入场与按压缩放；桌面版按钮 / 图标按钮按压缩放、弹层内容轻柔入场。
+- 主题切换：桌面版（含 macOS 与 iOS HD）切换主题 / 明暗 / 高对比度时短暂开启全局柔和颜色过渡。
+- 全部新增动效均遵循 `prefers-reduced-motion`，系统开启减弱动态效果时自动禁用。
 
-### Android Pad 定制版（`MoRead_Android_Pad/`）
+### 其他
 
-- 独立包名 `com.moread.pad`、应用名「墨悦 Pad」，可与手机版共存。
-- 保留桌面式 UI 架构（宽屏侧栏导航），新增竖屏与中等宽度适配：大屏书架多列显示、底栏居中胶囊、设置/弹层/搜索框居中弹窗、翻页阅读版心居中；窄屏与手机上自动回落为紧凑布局。
-- APK 支持横竖转屏与手机安装。
-- 设置以应用内页面呈现，不打开悬浮小窗。
-- 在手机版基础上明确移除：番茄书库、阅读小窗、老板键、系统托盘、窗口置顶、拖拽导入、DPI 缩放、竖排排版（保留奏折模式）、PDF 解析、数据目录迁移、系统字体枚举、锁屏密码。
+- 版本号统一升级至 **1.17**（Windows / macOS / Android 手机 / Android Pad / iOS / iOS HD）。
+- 新增 GitHub Actions 工作流 [`.github/workflows/build.yml`](.github/workflows/build.yml)：Windows、Android（手机 / Pad）、macOS 通用包、iOS、iOS HD 五类任务并行构建，推送 `v*` 标签或手动触发 `release` 时自动发布 GitHub Release 并上传全部产物。
+- 修复 / 调整：Android 手机与 Pad 的 `versionCode` 分别升至 3 / 2；各端关于页、导出备份版本号、WebDAV User-Agent 同步更新为 1.17。
 
 ## 六、构建
 
+所有平台的构建均已接入 GitHub Actions（`.github/workflows/build.yml`），在仓库页面 **Actions → Build & Release v1.17 → Run workflow** 即可无人值守出包；推送 `v1.17` 标签会自动构建并创建 Release。
+
 ### Windows 桌面版
 
-需要 Rust nightly（`x86_64-pc-windows-msvc`）、Visual Studio 2022 Build Tools（MSVC 与 Windows SDK）以及 WebView2 Runtime。
+需要 Rust（`x86_64-pc-windows-msvc`）、Visual Studio 2022 Build Tools（MSVC 与 Windows SDK）以及 WebView2 Runtime。
 
 ```powershell
 cd MoRead
-cargo +nightly-x86_64-pc-windows-msvc build --release
-# 产物：target\release\moread.exe（可复制为 MoRead\MoRead.exe）
+cargo tauri build --no-bundle   # 或 cargo +nightly-x86_64-pc-windows-msvc build --release
+# 产物：target\release\moread.exe（复制为 MoRead\MoRead.exe 后可运行 mrd.iss 生成安装包）
 ```
 
 发布配置启用了体积优化、LTO、单代码生成单元、`panic = "abort"` 与 strip，单文件约 10 MB。
 
+### macOS 桌面版（须在 macOS 上执行）
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cd MoRead_MacOS
+cargo tauri build --target universal-apple-darwin --bundles app
+# .app 位于 target/universal-apple-darwin/release/bundle/macos/MoRead.app，可自行 hdiutil 打 DMG
+```
+
 ### Android 手机版 / Pad 版
 
-环境要求：Python 3.10+，JDK 17（`javac` / `java` 在 PATH 中），`pureapk` 命令行（`pip install pureapk`，已随工程提供 `.tools` 构建依赖，不需要 Android SDK / Gradle / Android Studio）。
+环境要求：Python 3.10+，JDK 17（`javac` / `java` 在 PATH 中），`pureapk`（`pip install pureapk`）；`.tools/` 中需有 `r8.jar` 与 `platform-34/**/android.jar`（CI 会自动下载，本地可按 `.github/workflows/build.yml` 中同名步骤获取）。
 
 ```powershell
 cd MoRead_Android        # 手机版
-python build.py          # → dist\MoRead_Android_1.10.apk
-
+python build.py          # → dist\MoRead_Android_1.17.apk
 cd ..\MoRead_Android_Pad # Pad 版
-python build.py          # → dist\MoRead_Android_Pad_1.10.apk
+python build.py          # → dist\MoRead_Android_Pad_1.17.apk
 ```
 
 `build.py` 步骤：生成 5 档 mipmap 图标 → 手写二进制 `resources.arsc` → `javac` 编译 `MainActivity.java` → `r8 D8` 转 `classes.dex` → 复制 `app/` 到 `build/assets/www` → `pureapk.APKBuilder` 写入并 v1/v2 签名对齐。
 
-> `.tools/` 是构建期依赖目录（`r8.jar` 用于 D8 转 dex，`platform-34/android.jar` 提供编译期 Android API），不会被打进 APK；删掉它就需要自行安装 Android SDK 才能构建。
+### iOS 手机版（须在 macOS + Xcode 上执行）
+
+```bash
+bash MoRead_iOS/ios/build_ipa.sh            # → MoRead_iOS/build/MoRead_iOS_1.17.ipa
+```
+
+脚本直接调用 `xcrun --sdk iphoneos swiftc` 编译 arm64 真机可执行文件，手工组装 `Payload/MoRead.app`（含 `app/` 内置网页资源与经典 App 图标）并 ad-hoc 签名打包。
+
+### iOS HD 版（须在 macOS + Xcode + Rust 上执行）
+
+```bash
+rustup target add aarch64-apple-ios
+cd MoRead_iOS_HD
+cargo tauri ios init --ci
+xcodebuild -project gen/apple/MoReadHD.xcodeproj -scheme MoReadHD -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/xcode \
+  CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build
+# 对 build/xcode/Build/Products/Release-iphoneos/MoReadHD.app 做 codesign -s - 后装入 Payload 压缩为 IPA
+```
 
 ## 七、目录结构
 
 ```text
 Foryereader/
-├─ MoRead/                  # Windows 桌面版（Rust / Tauri 2）
+├─ MoRead/                  # Windows 桌面版（Rust / Tauri 2 / WebView2）
 │  ├─ src/                  # lib.rs · commands.rs · formats.rs · model.rs · store.rs · btnd.rs · rss.rs · dav.rs · fonts.rs
 │  ├─ ui/                   # index.html · mini.html · css/ · js/（原生 ES Modules）· assets/
-│  ├─ capabilities/         # Tauri 权限（main / mini / settings 窗口）
-│  ├─ Cargo.toml · tauri.conf.json · MoRead.exe
-│  └─ target/release/moread.exe
+│  └─ capabilities/ · Cargo.toml · tauri.conf.json
+├─ MoRead_MacOS/            # macOS 桌面版（与 Windows 同套源码，条件编译适配 macOS）
+│  ├─ src/ · ui/ · icons/（含 icon.icns）· capabilities/ · Cargo.toml · tauri.conf.json
 ├─ MoRead_Android/          # Android 手机版（纯 WebView + pureapk）
-│  ├─ app/                  # index.html · css/ · assets/fonts/ · js/（经典脚本，挂 window.MR）
-│  ├─ android/              # AndroidManifest.xml · MainActivity.java · 签名 keystore
-│  ├─ build.py · .tools/ · dist/ · docs/PORTING.md · README.md
+│  ├─ app/ · android/ · build.py · .tools/ · dist/ · docs/PORTING.md
 ├─ MoRead_Android_Pad/      # Android Pad 定制版（结构同手机版，包名 com.moread.pad）
-├─ docs/                    # 文档库（快速上手、自定义 CSS、releases/v1.10.md 发布说明）
-├─ z/                       # 字体素材（仓耳今楷 / 思源宋体 woff2）
-├─ mrd.iss                  # Inno Setup 安装脚本（v1.10）
+├─ MoRead_iOS/              # iOS 手机版（WKWebView + Swift 原生壳 + 本地 HTTP 服务）
+│  ├─ app/                  # 与 Android 手机版同源的前端
+│  ├─ ios/MoRead/           # AppDelegate.swift · ViewController.swift · LocalServer.swift · Info.plist · Icons/
+│  ├─ icons/                # 1024 应用图标源文件
+│  └─ ios/build_ipa.sh
+├─ MoRead_iOS_HD/           # iOS HD 版（Tauri 2 iOS，桌面端界面裁剪版）
+│  ├─ src/ · ui/ · capabilities/ · icons/ · Cargo.toml · tauri.conf.json
+├─ .github/workflows/build.yml   # 六端自动构建 + Release 发布
+├─ docs/                    # 文档库（快速上手、自定义 CSS、releases/ 发布说明）
+├─ mrd.iss                  # Inno Setup 安装脚本（v1.17）
 ├─ INSTALL-NOTICE.md        # 安装与使用声明（安装包内使用纯文本 INSTALL-NOTICE.txt）
-├─ README.md
+└─ README.md
 ```
 
-前端只负责渲染与交互，文件、解析、持久化和系统能力通过 `commands.rs` 调用 Rust。导入时由 `formats.rs` 解析并写入 `books/<id>/`，书库索引写入 `library.json`。阅读时按需读取章节，关闭阅读器后释放正文缓存。Android 版把等价能力改写进 WebView：解析在 `zip.js / text.js / import.js`，存储用 IndexedDB，网络请求经原生桥发出。
+前端只负责渲染与交互，文件、解析、持久化和系统能力通过 `commands.rs` 调用 Rust。导入时由 `formats.rs` 解析并写入 `books/<id>/`，书库索引写入 `library.json`。Android 版把等价能力改写进 WebView：解析在 `zip.js / text.js / import.js`，存储用 IndexedDB，网络请求经原生桥发出；iOS 手机版复用同一套前端，由 Swift 实现同协议的 `AndroidBridge`。
 
-## 八、功能（Windows 桌面版）
+## 八、功能（桌面版 · Windows / macOS）
 
-- **界面主题**：新拟态（默认）、纸质（自然有机风格）、简约。软件整体风格与阅读风格统一；所有主题均可自定义背景色；支持日间、夜间、护眼与夜晚护眼模式。夜晚护眼自动使用 22px 字号、22px 页边距与偏灰文字。
-- **设置窗口**：以独立窗口呈现（类似阅读小窗），按外观、阅读、字体、阅读小窗、窗口与快捷键、同步、存储、番茄书库、RSS、AI、统计与隐私、恢复出厂设置、关于分类。
-- **界面大小**：外观页提供 90%–140% 五档界面缩放，设置窗口与主窗口同步。
-- **字体**：支持内置字体、导入本地字体，以及通过下拉列表直接选择电脑已安装的系统字体。
+- **界面主题**：新拟态（默认）、纸质（自然有机风格）、简约。软件整体风格与阅读风格统一；所有主题均可自定义背景色；支持日间、夜间、护眼与夜晚护眼模式。
+- **设置**：独立设置窗口，按外观、阅读、字体、阅读小窗、窗口与快捷键、同步、存储、番茄书库、RSS、AI、统计与隐私、恢复出厂设置、关于分类。
+- **界面大小**：外观页提供 90%–140% 五档界面缩放（Windows / macOS）。
+- **字体**：支持内置字体、导入本地字体，以及系统字体下拉列表（Windows；macOS 暂仅内置 + 导入字体）。
 - **排版**：字号、行距、字距、段距、页边距、两端对齐、首字下沉；单栏 / 双栏、简繁转换可调。
 - **阅读样式**：按书保存字体、排版与翻页方式；亮度与蓝光调节全局生效。
 - **奏折模式**：正文按段拆分为竖排纸页，滚轮横向翻阅，沿用当前阅读背景色。
 - **阅读卡片**：全书末尾展示书名、封面、阅读时长与起止时间，可开关并分享为图片。
-- **书架管理**：支持自定义新建分类与搜索。
-- **划线**：摘录、高亮、笔记、书签、目录与全书搜索；引用卡片提供五套样式，可复制为图片。
-- **书签与笔记**：汇总全库划线、笔记与书签，支持筛选、搜索、跳回原文与删除。
-- **摘录整理**：按书、类型、关键词筛选，可复制为 Markdown、纯文本或 JSON。
-- **AI 问答**：支持 OpenAI、DeepSeek、Moonshot、智谱 GLM、硅基流动、本机 Ollama 与自定义兼容服务；支持划词提问、自定义 AI 自称与用户称呼。AI 配置位于「设置 → AI」，密钥保存在本机 `ai-config.json`，不进入设置备份。
-- **RSS 报纸**：在「设置 → RSS」管理 RSS / Atom 订阅，每个订阅地址作为一份“报纸”显示在书架中，支持刷新与站内阅读。
-- **阅读统计**：累计时长、今日时长、连续天数、次数、字数、近 30 天柱状图、时段热力图与书籍分布。仅在应用位于前台时计时。
-- **阅读小窗**：独立浮动窗口，可调底色、透明度、字号、字体、行距、段距与自动翻页。
-- **系统托盘**：可在设置中开关；「关闭时最小化到托盘」默认关闭。
-- **TXT 分章**：支持中文章节、卷、上下部与英文 Volume/Chapter 规则，导入前可预览。
-- **番茄书库**：只读读取 BetterTND 下载目录；检查与下载更新由番茄书库执行，完成后自动刷新书架。
-- **WebDAV 同步**：位于「设置 → 同步」，可同步书库、进度、书签、笔记与统计至自有网盘。
-- **数据管理**：数据目录可迁移，缓存可清理，设置可导出与导入。
-- **恢复出厂设置**：位于「设置 → 恢复出厂设置」，二次确认并倒计时 3 秒后清除全部个人数据。
+- **划线 / 笔记 / 摘录**：摘录、高亮、笔记、书签、目录与全书搜索；引用卡片提供五套样式，可复制为图片；摘录按书、类型、关键词筛选并导出 Markdown / 纯文本 / JSON。
+- **AI 问答**：支持 OpenAI、DeepSeek、Moonshot、智谱 GLM、硅基流动、本机 Ollama 与自定义兼容服务；支持划词提问、自定义 AI 自称与用户称呼。
+- **RSS 报纸 / 阅读统计 / 阅读小窗 / 系统托盘 / TXT 分章 / 番茄书库 / WebDAV 同步 / 数据管理 / 恢复出厂设置**：与 v1.10 一致。
 
 自定义样式见 [docs/guide/custom-css.md](docs/guide/custom-css.md)，快速上手见 [docs/guide/getting-started.md](docs/guide/getting-started.md)。
 
 ## 九、边界
 
-- PDF 仅提取文字层，不渲染扫描版与复杂版式；Android 版不解析 PDF。
+- PDF 仅提取文字层，不渲染扫描版与复杂版式；Android、iOS 手机版不解析 PDF。
 - CBR / RAR 需先解压或转为 CBZ；MOBI / AZW3 需先转为 EPUB。
 - EPUB 使用白名单清洗 HTML，复杂 fixed-layout 排版可能被简化。
-- 老板键依赖系统全局快捷键；被其他程序占用时需在设置中更换。
-- 番茄书库依赖 `TomatoDesk.exe` 所在目录及其 `downloads` 结构；目录变更后需重新定位。
-- Android 版依赖系统 WebView（Android System WebView / Chrome），未在低版本 WebView 上做深度兼容测试。
-- Pad 版在手机上会以紧凑布局显示，横竖屏切换时阅读进度与排版会自动重算。
+- 老板键依赖系统全局快捷键；被其他程序占用时需在设置中更换；macOS 需授予辅助功能权限。
+- 番茄书库依赖 Windows 版 `TomatoDesk.exe` 所在目录及其 `downloads` 结构；无法在 macOS / iOS / Android 使用。
+- Android 版依赖系统 WebView（Android System WebView / Chrome）；iOS 手机版依赖 WKWebView。
+- iOS 两个 IPA 为未签名包，须自签；签名过期后需重新签名安装（本地数据在重装前请备份）。
+- iOS HD 为 Tauri 移动端工程，系统仅允许单窗口；与桌面版相比裁掉了小窗 / 托盘 / 番茄书库 / 目录迁移等桌面专属功能。
 
 ## 十、许可
 

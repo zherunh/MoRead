@@ -1373,7 +1373,7 @@ function bindReset() {
 
 /* -------------------------------- 关于 -------------------------------- */
 function tabAbout() {
-  const v = state.version || "1.10";
+  const v = state.version || "1.17";
   return `<section class="panel" id="aboutPanel">
     <div class="panel-head"><h2>关于墨悦</h2><p>本地电子书阅读器。</p></div>
     <div class="reset-list" style="gap:8px">
@@ -1459,7 +1459,7 @@ function switchTab(id) {
 
 function settingsInnerHtml() {
   return `<aside class="settings-side">
-        <div class="ss-brand"><b>设置</b><small>v${escapeHtml(state.version || "1.10")}</small></div>
+        <div class="ss-brand"><b>设置</b><small>v${escapeHtml(state.version || "1.17")}</small></div>
         <nav class="settings-nav" id="settingsNav">
           ${TABS.map(
             (t) => `<button class="settings-tab ${t.danger ? "danger" : ""} ${t.id === activeTab ? "active" : ""}" data-stab="${t.id}">${icon(t.icon)}<span>${t.label}</span></button>`

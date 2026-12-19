@@ -960,7 +960,10 @@ export async function loadChapter(index, opts = {}) {
 
     const chapter = document.getElementById("chapter");
     if (!chapter) return;
-    chapter.classList.remove("chapter-enter");
+    const prevIdx = window.__mrLastChapterIdx;
+    const chDir = prevIdx == null || data.index === prevIdx ? 0 : (data.index > prevIdx ? 1 : -1);
+    window.__mrLastChapterIdx = data.index;
+    chapter.classList.remove("chapter-enter", "chapter-next", "chapter-prev");
     // 切章时先关掉 transform 过渡，避免从上一章很远的页偏移“飞”回 0。
     chapter.style.transition = "none";
     const rawTitle = data.title || "";
@@ -981,7 +984,9 @@ export async function loadChapter(index, opts = {}) {
     chapter.style.transform = "translateX(0)";
     void chapter.offsetWidth;
     chapter.classList.add("chapter-enter");
-    window.setTimeout(() => chapter.classList.remove("chapter-enter"), 380);
+    if (chDir > 0) chapter.classList.add("chapter-next");
+    else if (chDir < 0) chapter.classList.add("chapter-prev");
+    window.setTimeout(() => chapter.classList.remove("chapter-enter", "chapter-next", "chapter-prev"), 380);
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         chapter.style.transition = "";

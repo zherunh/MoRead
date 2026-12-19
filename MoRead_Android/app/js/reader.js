@@ -489,6 +489,17 @@ MR.reader = (function () {
     }
     sWrap.classList.toggle("memorial", activeSide === "memorial");
     fillContent(target, idx);
+    // v1.17：切章方向动效（上一章从左侧淡入，下一章从右侧淡入）
+    if (opts.turn) {
+      try {
+        const animEl = activeSide === "paged" ? ($("readerClip") || target) : target;
+        const cls = opts.turn > 0 ? "mr-turn-next" : "mr-turn-prev";
+        animEl.classList.remove("mr-turn-next", "mr-turn-prev");
+        void animEl.offsetWidth;
+        animEl.classList.add(cls);
+        setTimeout(() => animEl.classList.remove(cls), 420);
+      } catch (e) {}
+    }
     $("rdChapterTitle").textContent = ch.title || "";
     $("rdBookTitle").textContent = R.book.title;
     R._searchMarks = [];
@@ -650,11 +661,11 @@ MR.reader = (function () {
 
   function nextChapter() {
     if (R.chapter >= R.content.chapters.length - 1) { finishBook(); return; }
-    renderChapter(R.chapter + 1, { page: 0, scroll: 0 });
+    renderChapter(R.chapter + 1, { page: 0, scroll: 0, turn: 1 });
   }
   function prevChapter(lastPage) {
     if (R.chapter <= 0) { if (R.page > 0) { R.page = 0; showPage(true); } else rdToast("已经是第一页"); return; }
-    renderChapter(R.chapter - 1, lastPage ? { lastPage: true } : { page: 0, scroll: 0 }).then(() => {
+    renderChapter(R.chapter - 1, Object.assign({ turn: -1 }, lastPage ? { lastPage: true } : { page: 0, scroll: 0 })).then(() => {
       if (lastPage && R.side === "paged") { R.page = R.pageCount - 1; showPage(false); }
       else if (lastPage && R.side === "scroll") { const el = elsScroll(); el.scrollTop = el.scrollHeight; R.scroll = el.scrollTop; }
       else if (lastPage && R.side === "memorial") { const el = elsScroll(); el.scrollLeft = 0; R.scroll = 0; updateSlider(); saveProgress(true); }
@@ -663,8 +674,9 @@ MR.reader = (function () {
   }
   async function jumpToChapter(idx, opts) {
     opts = opts || {};
+    const turn = idx === R.chapter ? 0 : (idx > R.chapter ? 1 : -1);
     setUI(false);
-    await renderChapter(idx, Object.assign({ page: 0, scroll: 0 }, opts));
+    await renderChapter(idx, Object.assign({ page: 0, scroll: 0, turn }, opts));
     afterMove();
   }
 

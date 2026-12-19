@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/ios-schema.json",
+  "identifier": "default",
+  "description": "MoRead iOS HD capability",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
