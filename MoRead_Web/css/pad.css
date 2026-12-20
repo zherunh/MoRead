@@ -1,0 +1,33 @@
+/* Web Pad 适配：沿用 Android Pad 版的大屏栅格与居中规则 */
+/* ================= Pad 大屏适配（横屏 / 竖屏；宽度 ≥ 600dp 生效，手机竖屏不受影响） =================
+   Pad 版保留与手机版一致的 UI 架构（顶栏 + 内容区 + 底部标签栏），只做尺寸与栅格层面的自适应：
+   内容居中限宽、书架多列、次级页面与底部面板居中限宽、阅读器版心居中。 */
+@media (min-width: 600px) {
+  .app-header { width: 100%; max-width: 1120px; margin: 0 auto; padding: calc(var(--safe-top) + 22px) 36px 8px; box-sizing: border-box; }
+  .hd-title { font-size: 30px; }
+  .hd-sub { font-size: 11.5px; }
+  .view { width: 100%; max-width: 1120px; margin: 0 auto; padding: 14px 36px calc(var(--tab-h) + var(--safe-bottom) + 34px); box-sizing: border-box; }
+  .tabbar { left: 50%; right: auto; transform: translateX(-50%); width: min(720px, calc(100% - 64px)); border-radius: 26px 26px 0 0; padding-left: 14px; padding-right: 14px; }
+  .tab-item { height: 56px; }
+  .tab-item small { font-size: 11.5px; }
+  .books.grid { grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 28px 24px; }
+  .books.list { gap: 14px; }
+  .book-title { font-size: 14px; }
+  .book-author { font-size: 12px; }
+  .note-card, .ex-item { padding: 16px 18px; }
+  .ex-bar { left: 50%; right: auto; transform: translate(-50%, 140%); width: min(820px, calc(100% - 72px)); }
+  .ex-bar.show { transform: translate(-50%, 0); }
+  .sub-header { width: 100%; max-width: 920px; margin: 0 auto; padding-left: 28px; padding-right: 28px; box-sizing: border-box; }
+  .sub-body { width: 100%; max-width: 920px; margin: 0 auto; padding-left: 28px; padding-right: 28px; box-sizing: border-box; }
+  .sheet { left: 50%; right: auto; width: 600px; max-width: calc(100% - 56px); transform: translate(-50%, 102%); border-radius: 28px 28px 0 0; }
+  .sheet.show { transform: translate(-50%, 0); }
+  .sheet-body { padding-left: 24px; padding-right: 24px; }
+  .dialog { max-width: 400px; }
+  .search-box { height: 50px; }
+  .seg button { height: 40px; }
+  .btn { min-height: 44px; }
+  .article-view .article-body, .article-view .art-body { max-width: 760px; margin: 0 auto; }
+  /* 阅读器：翻页版心居中（左右留白），滚动/奏折版心由 JS 与既有 max-width 规则处理 */
+  .reader-page { padding-left: max(var(--r-mx), calc((100% - 920px) / 2)); padding-right: max(var(--r-mx), calc((100% - 920px) / 2)); }
+  .reader-scroll.memorial { padding-left: 20px; padding-right: 20px; }
+}

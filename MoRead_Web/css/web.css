@@ -1,0 +1,28 @@
+/* 墨悦 MoRead · Web 版通用补充样式（三种布局共用） */
+
+/* 浏览器内更自然的文本选择与焦点可见性 */
+html { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+button:focus:not(:focus-visible) { outline: none; }
+
+/* 让桌面浏览器的鼠标指针反馈更清晰 */
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { box-shadow: var(--sh-out-sm), 0 6px 16px -8px var(--accent-glow); }
+  .btn.primary:hover { filter: brightness(1.04); }
+  .icon-btn:hover { color: var(--accent); }
+  .set-row:hover, .action-item:hover, .opt-pill:hover, .mode-pill:hover { color: var(--ink); }
+  .book-card:hover .book-cover { transform: translateY(-3px); }
+  .book-cover { transition: transform .22s var(--ease), box-shadow .22s var(--ease); }
+}
+
+/* 纯静态托管时滚动条保持可用（移动端仍隐藏） */
+@media (min-width: 600px) {
+  .view, .sub-body, .sheet-body, .article-scroll { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  .view::-webkit-scrollbar, .sub-body::-webkit-scrollbar, .sheet-body::-webkit-scrollbar, .article-scroll::-webkit-scrollbar { width: 8px; height: 8px; display: block; }
+  .view::-webkit-scrollbar-thumb, .sub-body::-webkit-scrollbar-thumb, .sheet-body::-webkit-scrollbar-thumb, .article-scroll::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 99px; }
+  .view::-webkit-scrollbar-track, .sub-body::-webkit-scrollbar-track, .sheet-body::-webkit-scrollbar-track, .article-scroll::-webkit-scrollbar-track { background: transparent; }
+}
+
+/* 离线提示条（InfinityFree 环境与普通静态托管通用） */
+.web-offline-tip { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 120; padding: 8px 16px; border-radius: 99px; background: rgba(30, 36, 48, .86); color: #fff; font-size: 12px; letter-spacing: .02em; pointer-events: none; opacity: 0; transition: opacity .25s; }
+.web-offline-tip.show { opacity: 1; }
