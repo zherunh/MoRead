@@ -113,6 +113,9 @@ MR.library = (function () {
       "</div>";
     }
 
+    // 作者推荐（异步填充，books/ 下的 EPUB 兜底书源）
+    html += '<div id="libRecMount"></div>';
+
     // RSS 报纸
     const feeds = s.settings.rssFeeds || [];
     if (feeds.length) {
@@ -145,6 +148,9 @@ MR.library = (function () {
 
     // 筛选与书籍列表独立渲染，输入时不闪烁
     renderListArea();
+
+    // 作者推荐挂载
+    if (MR.recommend && MR.recommend.mount) MR.recommend.mount(root);
 
     // 事件
     const q = root.querySelector("#libSearch");
@@ -298,11 +304,18 @@ MR.library = (function () {
   function openImport() {
     const input = document.getElementById("filePick");
     if (!input) return;
-    input.value = "";
+    // iOS / iPadOS Safari 不会为 display:none 的 file input 弹出文件选择器：
+    // 保持 input 在视口内存在（用 .file-pick 透明隐藏），并同步触发 click。
+    input.removeAttribute("hidden");
+    input.classList.add("file-pick");
+    input.setAttribute("aria-hidden", "true");
+    input.tabIndex = -1;
+    if (!input.parentNode) document.body.appendChild(input);
+    try { input.value = ""; } catch (e) {}
     input.setAttribute("accept", ".epub,.txt,.md,.markdown,.fb2,.html,.htm,.xhtml,.cbz,.zip,application/epub+zip,text/plain,application/zip");
     input.onchange = async () => {
       const files = Array.from(input.files || []);
-      input.value = "";
+      try { input.value = ""; } catch (e) {}
       if (!files.length) return;
       await MR.importer.importFiles(files, {
         onDone: async () => {

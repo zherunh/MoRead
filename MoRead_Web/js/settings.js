@@ -56,6 +56,7 @@ MR.settings = (function () {
 
   const PAGE_LABEL = { paged: "翻页", scroll: "滚动", memorial: "奏折" };
   function pageLabel(p) { return PAGE_LABEL[p] || "翻页"; }
+  function dualSupported() { return !(window.MR_WEB && window.MR_WEB.ui === "mobile"); }
 
   /* ============================ 主页面 ============================ */
   function render(root) {
@@ -79,7 +80,7 @@ MR.settings = (function () {
 
       '<div class="set-group"><div class="set-group-title">' + MR.icon("palette") + '阅读与外观</div><div class="set-card">' +
         setRow("palette", "外观主题", themeName + " · " + modeName, "sub-appear", "palette") +
-        setRow("type", "阅读偏好", "字号 " + s.fontSize + " · " + pageLabel(s.pageMode) + " · " + fontName(s.fontFamily), "sub-read", "type") +
+        setRow("type", "阅读偏好", "字号 " + s.fontSize + " · " + pageLabel(s.pageMode) + (dualSupported() && s.dualColumn ? " · 双栏" : "") + " · " + fontName(s.fontFamily), "sub-read", "type") +
         setRow("font", "字体管理", "站点内置 " + FONTS.length + " 款字体", "sub-fonts", "font") +
       "</div></div>" +
 
@@ -230,6 +231,13 @@ MR.settings = (function () {
           '<div style="font-size:12.5px;color:var(--faint);margin:8px 0 4px">自动翻页</div>' +
           '<div class="opt-grid">' + [0, 10, 15, 20, 30, 60].map((n) => '<button class="opt-pill' + (Number(s.autoTurnSec) === n ? " active" : "") + '" data-rauto="' + n + '">' + (n ? n + " 秒" : "关闭") + "</button>").join("") + "</div>" +
         "</div></div>" +
+        (dualSupported() ? '<div class="sub-block"><h4>双栏阅读（仅桌面 / 平板 Web）</h4><div class="set-card" style="padding:10px 15px 12px">' +
+          '<div class="opt-grid">' +
+            '<button class="opt-pill' + (!s.dualColumn ? " active" : "") + '" data-rdual="0">单栏</button>' +
+            '<button class="opt-pill' + (s.dualColumn ? " active" : "") + '" data-rdual="1">双栏</button>' +
+          "</div>" +
+          '<div style="font-size:11.5px;color:var(--faint);margin-top:8px;line-height:1.55">双栏在左右翻页模式下每屏显示两栏，阅读器内「样式 → 版式」也可单独开关；手机版不提供。</div>' +
+        "</div></div>" : "") +
         '<div class="sub-block"><h4>简繁转换（只影响显示，不修改原书）</h4><div class="set-card" style="padding:10px 15px 12px">' +
           '<div class="opt-grid">' +
             '<button class="opt-pill' + ((s.convert || "none") === "none" ? " active" : "") + '" data-rconv="none">原文</button>' +
@@ -255,6 +263,12 @@ MR.settings = (function () {
         }
         const pm = e.target.closest("[data-rpm]");
         if (pm) { S().pageMode = pm.dataset.rpm; MR.store.saveSettings(); reRender(body); return; }
+        const rdual = e.target.closest("[data-rdual]");
+        if (rdual) {
+          S().dualColumn = rdual.dataset.rdual === "1";
+          if (S().dualColumn && S().pageMode !== "paged") S().pageMode = "paged";
+          MR.store.saveSettings(); reRender(body); return;
+        }
         const cv = e.target.closest("[data-rconv]");
         if (cv) { S().convert = cv.dataset.rconv; MR.store.saveSettings(); reRender(body); return; }
         const au = e.target.closest("[data-rauto]");
@@ -391,7 +405,11 @@ MR.settings = (function () {
 
   function importBackup() {
     const input = $("filePick");
-    input.value = "";
+    if (!input) return;
+    input.removeAttribute("hidden");
+    input.classList.add("file-pick");
+    if (!input.parentNode) document.body.appendChild(input);
+    try { input.value = ""; } catch (e) {}
     input.setAttribute("accept", ".json,application/json,text/plain");
     input.onchange = async () => {
       const file = input.files && input.files[0];
@@ -451,11 +469,12 @@ MR.settings = (function () {
         "</div>" +
         '<div class="set-group"><div class="set-group-title">' + MR.icon("check") + '保留的能力</div><div class="set-card" style="padding:14px 16px;font-size:13px;line-height:1.9;color:var(--ink-2)">' +
           "书架与导入（EPUB / TXT / Markdown / FB2 / HTML / CBZ 漫画；PDF 不再支持）<br>" +
-          "阅读器：左右翻页、上下滚动与奏折模式、三套主题 × 四种显示模式、亮度与蓝光、自动翻页、简繁转换<br>" +
+          "阅读器：左右翻页（桌面 / 平板可开启双栏阅读）、上下滚动与奏折模式、三套主题 × 四种显示模式、亮度与蓝光、自动翻页、简繁转换<br>" +
           "内置字体：思源宋体 SemiBold、仓耳今楷、方正小标宋、MiSans（由站点托管字体文件，不读取系统字体）<br>" +
           "目录 / 进度 / 全书搜索 / 书签 / 划线五色 / 笔记 / 选词菜单 / 文末阅读卡片与分享<br>" +
           "笔记聚合、摘录整理、阅读统计、AI 问答（OpenAI 兼容接口）、RSS 报纸、自定义分类、备份导出与恢复<br>" +
-          "三套布局：桌面宽屏侧栏版；检测到手机或窄屏时自动跳转到手机适配页（mobile.html）；平板自动跳转到 Pad 适配页（pad.html）" +
+          "「作者推荐」：自动读取站点根目录 books/ 下的 EPUB，点击即可直接阅读（无法导入本地文件时的兜底书源）<br>" +
+          "两套布局：桌面与平板（含 iPad）共用桌面宽屏侧栏版 index.html；检测到手机或窄屏时自动跳转到手机适配页 mobile.html" +
         "</div></div>" +
         '<div class="set-group"><div class="set-group-title">' + MR.icon("info") + '为 Web 端做出的取舍</div><div class="set-card" style="padding:14px 16px;font-size:13px;line-height:1.9;color:var(--ink-2)">' +
           "移除了依赖桌面环境或浏览器无法实现的功能：<br>" +

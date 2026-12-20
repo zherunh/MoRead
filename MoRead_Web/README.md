@@ -8,17 +8,26 @@
 
 | 文件 | 用途 | 说明 |
 | --- | --- | --- |
-| `index.html` | 桌面版入口 | 以 Windows 桌面版为蓝本的宽屏布局（左侧导航栏 + 居中内容区）。页面头部内置设备检测脚本：检测到手机访问或手机分辨率时自动跳转 `mobile.html`，检测到平板时自动跳转 `pad.html`。 |
-| `mobile.html` | 手机适配版 | 底部五栏 Tab + 底部弹层 + 单列书架的手机布局（与 Android / iOS 手机版一致）。 |
-| `pad.html` | 平板适配版 | 宽度 ≥ 600px 生效的大屏栅格：书架多列、内容居中限宽、弹层居中、阅读器版心居中，横竖屏自适应。 |
+| `index.html` | 桌面 / 平板共用入口 | 以 Windows 桌面版为蓝本的宽屏布局（左侧导航栏 + 居中内容区）。页面头部内置设备检测脚本：检测到手机访问或手机分辨率时自动跳转 `mobile.html`；**iPad 与平板不再单独使用 Pad 页，而是与电脑版共用本 HTML / CSS**，以获得一致的设置、主题与双栏阅读体验。 |
+| `mobile.html` | 手机适配版 | 底部五栏 Tab + 底部弹层 + 单列书架的手机布局（与 Android / iOS 手机版一致）；不提供双栏阅读。 |
+| `pad.html` | 旧链接兼容页 | 仅保留一段重定向脚本，访问时自动跳转到 `index.html?desktop=1`（平板与桌面共用同一份 HTML）。 |
 
 强制指定布局（调试 / 特殊设备）：
 
 - `https://你的域名/?desktop=1` → 强制桌面版（不跳转）
 - `https://你的域名/?mobile=1` → 强制手机适配页
-- `https://你的域名/?pad=1` → 强制平板适配页
+- `https://你的域名/?pad=1` → 等同于桌面版（兼容旧链接）
 
-设备检测规则（`index.html` 内联脚本）：iPad（含 iPadOS 桌面模式）→ Pad；iPhone / Android 手机 / 其它 Mobile UA → 手机；屏幕短边 < 600px → 手机；带触控且短边 600–1100px → Pad；其余使用桌面版。
+设备检测规则（`index.html` 内联脚本）：iPhone / Android 手机 / 其它 Mobile UA 或屏幕短边 < 600px → 手机版 `mobile.html`；iPad（含 iPadOS 桌面模式）、Android Pad 与其他桌面设备 → 直接使用 `index.html` 桌面宽屏版。
+
+> 若访客此前收藏过 `pad.html`，重定向后同样进入桌面版；无需单独维护 Pad 样式。
+
+### 双栏阅读（仅桌面 / 平板，手机版不提供）
+
+- 入口：设置 →「阅读偏好 → 双栏阅读」，或阅读器内「样式 → 版式 → 分栏」。
+- 仅在左右翻页模式下生效：每屏显示左右两栏（带中间分隔细线），翻页按“两栏一屏”步进；上下滚动 / 奏折 / CBZ 漫画会自动退回单栏。
+- 桌面窗口过窄（版心宽度 < 520px）时自动退回单栏，不会把文字挤成碎片。
+- 该开关会随阅读偏好一起保存，并可「应用到全部书籍」；手机版 `mobile.html` 不显示该选项，即使旧设置中开启了双栏也会强制单栏。
 
 ## 二、部署到 InfinityFree（无服务器静态托管）
 
@@ -69,7 +78,27 @@ python -m http.server 8765
 - **TXT**（自动识别编码与章节切分）
 - **Markdown**（`.md` / `.markdown`）
 - **FB2**、**HTML / XHTML**、**CBZ / ZIP 漫画**（共用同一导入引擎，一并保留）
-- 导入入口：书架顶部上传按钮、右下角 ＋ 按钮、空书架「导入书籍」按钮；可多选文件。导入前请使用 `index.html` / `mobile.html` / `pad.html` 对应的页面。
+- 导入入口：书架顶部上传按钮、右下角 ＋ 按钮、空书架「导入书籍」按钮；可多选文件。
+- **iPad / iOS 文件选择兼容**：`#filePick` 不再使用 `display:none`（iOS Safari 会拦截隐藏 input 的 `.click()`），而是放在视口内透明隐藏，导入按钮点击时同步触发系统文件选择器；同时提供「作者推荐」作为无法弹出文件选择器时的兜底书源。
+- **作者推荐（无法导入文件时的兜底）**：书架「继续阅读」下方会自动读取站点根目录 `books/` 下的全部 `.epub`，以卡片形式展示「作者推荐」。访客点击卡片即可从站点下载该 EPUB、解析入库并直接打开阅读（无需系统文件选择器，也不经过本地导入）。
+
+### 往 `books/` 里添加作者推荐 EPUB（无需改代码）
+
+1. 把 `.epub` 文件（建议文件名即书名，如 `小王子.epub`）放进 `MoRead_Web/books/` 目录。
+2. 上传到 InfinityFree 时连同 `books/` 目录（以及隐藏文件 `books/.htaccess`）一起上传。该文件内容为 `Options +Indexes`，用于允许静态主机返回 `books/` 的目录索引；Web 版会解析目录索引自动发现新增的 EPUB，**不需要手动维护书单**。
+3. 本地 `python -m http.server` 默认就会返回目录索引，因此本地放进 `books/` 后刷新页面也能直接看到。
+4. 如果主机不支持目录索引（例如 GitHub Pages），可编辑 `books/manifest.json` 手动列出文件（可选字段 `title` / `author` / `cover`）：
+
+```json
+{
+  "books": [
+    { "file": "小王子.epub", "title": "小王子", "author": "圣埃克苏佩里" },
+    "另一本书.epub"
+  ]
+}
+```
+
+5. 推荐书目不写入 IndexedDB 的“作者推荐列表”，只在点击时按需下载解析；同一文件导入过一次后会直接打开书库里的版本，不会重复下载。若 `books/` 为空，书架不显示该区块。
 
 ## 五、与 Windows 桌面版的差异（为 Web 端砍掉的功能）
 
@@ -84,7 +113,7 @@ python -m http.server 8765
 保留并重做：
 
 - 书架 / 分类 / 搜索 / 排序 / 网格与列表视图；EPUB、TXT、Markdown、FB2、HTML、CBZ 导入。
-- 阅读器：左右翻页、上下滚动、奏折模式；三套主题 × 日间 / 夜间 / 护眼 / 夜护模式；字号、行距、字距、段距、页边距、两端对齐、简繁转换、自动翻页、亮度与蓝光。
+- 阅读器：左右翻页、上下滚动、奏折模式；**桌面与平板支持双栏阅读**（手机版不提供）；三套主题 × 日间 / 夜间 / 护眼 / 夜护模式；字号、行距、字距、段距、页边距、两端对齐、简繁转换、自动翻页、亮度与蓝光。
 - 目录、进度、全书搜索、书签、五色划线、笔记、选词菜单、文末阅读卡片与分享（浏览器支持 Web Share 时调用系统分享，否则复制到剪贴板）。
 - 笔记聚合、摘录整理（Markdown / 纯文本 / JSON / 分享）、阅读统计、分类管理。
 - **AI 问答**（OpenAI、DeepSeek、Kimi、智谱、硅基流动、Ollama、自定义兼容接口）：浏览器直接调用你填写的 API 地址。**若目标服务未开放跨域（CORS）**，浏览器会拦截请求；请改用允许跨域的接口地址或自建反向代理。AI Key 仅保存在本机浏览器。
@@ -96,23 +125,26 @@ python -m http.server 8765
 
 ```text
 MoRead_Web/
-├─ index.html          # 桌面版入口（含设备检测：手机 → mobile.html，平板 → pad.html）
-├─ mobile.html         # 手机适配入口
-├─ pad.html            # 平板适配入口
+├─ index.html          # 桌面 / 平板（含 iPad）共用入口；检测到手机时跳转 mobile.html
+├─ mobile.html         # 手机适配入口（不提供双栏阅读）
+├─ pad.html            # 旧链接兼容：重定向到 index.html?desktop=1
 ├─ css/
-│  ├─ app.css          # 基础样式（移动基座 + 三套主题 × 四种模式）
+│  ├─ app.css          # 基础样式（移动基座 + 三套主题 × 四种模式 + 双栏分隔线 + 作者推荐/继续阅读封面）
 │  ├─ desktop.css      # 桌面宽屏布局（左侧导航栏 / 居中弹层 / 宽屏版心）
-│  ├─ pad.css          # 平板大屏栅格
-│  ├─ web.css          # Web通用补充（滚动条 / 焦点 / 悬停）
+│  ├─ web.css          # Web 通用补充（滚动条 / 焦点 / 悬停）
 │  └─ reader.css
 ├─ js/
 │  ├─ bridge.js        # 浏览器能力桥（fetch / 文件选择 / Web Share / Clipboard / Wake Lock）
 │  ├─ db.js            # IndexedDB 封装（不可用时回退 localStorage）
-│  ├─ store.js         # 全局状态、设置、外观
+│  ├─ store.js         # 全局状态、设置、外观、阅读配置
 │  ├─ web.js           # Cookie 进度、localStorage 设置镜像、桌面侧栏品牌区
 │  ├─ zip.js / text.js / import.js   # EPUB / TXT / MD / FB2 / HTML / CBZ 解析
+│  ├─ recommend.js     # 「作者推荐」：发现 books/ 下 EPUB、按需下载并直接打开
 │  ├─ reader.js / library.js / notes.js / excerpts.js / stats.js / rss.js / ai.js / settings.js / main.js
 │  └─ …
+├─ books/              # 作者推荐书源：直接放入 .epub 即可
+│  ├─ .htaccess        # Options +Indexes（InfinityFree 等 Apache 主机的目录索引）
+│  └─ manifest.json    # 可选书单模板（用于不支持目录索引的静态托管）
 └─ assets/
    ├─ logo.png · icon-128.png
    └─ fonts/*.woff2    # 随站点托管的 4 款字体
@@ -121,6 +153,7 @@ MoRead_Web/
 ## 七、边界与说明
 
 - InfinityFree 免费主机的文件数 / 带宽 / 每日请求数限制以主机商政策为准；本目录约 7 MB（主要是 4 款中文字体），无需额外 CDN 即可直接托管。
+- 作者推荐 EPUB 与字体一样随站点静态托管；建议单个 EPUB 控制在合理大小（数 MB 内），避免超出免费主机带宽与单文件限制。若主机禁用了 `.htaccess` 的 `Options +Indexes`，目录索引会返回 403，此时请改用 `books/manifest.json` 维护书单。
 - 浏览器要求：支持 IndexedDB、Cookie、ES2017+ 与 CSS `color-mix()` 的现代浏览器（Chrome / Edge / Safari 16+ / Firefox 均可用）。iOS Safari 若启用「阻止所有 Cookie」，阅读进度仍保存在 IndexedDB 中，但 Cookie 备份会失效。
 - 卸载 / 清理站点数据会删除当前浏览器中的书库与进度，请定期「导出备份」。
 - 所有书籍解析与阅读均在本机浏览器完成，站点不收集、不上传任何个人数据。

@@ -98,6 +98,7 @@ MR.main = (function () {
   async function boot() {
     try {
       if (MR.icon && MR.mountSprite) { try { MR.mountSprite(); } catch (e) {} }
+      if (MR.reader) MR.reader.onClose = function () { try { if (MR.library) MR.library.refresh(); } catch (e) {} };
       try { await MR.bridge.init(); } catch (e) {}
       // 状态数据
       await MR.store.load();

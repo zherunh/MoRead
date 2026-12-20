@@ -1,0 +1,2 @@
+# 允许目录索引，Web 版据此自动发现 books/ 下新增的 EPUB（InfinityFree 支持）
+Options +Indexes

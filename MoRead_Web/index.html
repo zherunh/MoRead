@@ -8,12 +8,13 @@
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>墨悦 · MoRead</title>
 <script>
-/* Web 端设备检测：手机 → mobile.html，平板 → pad.html，其余使用本桌面页面。
-   在 URL 后追加 ?desktop=1 可强制使用桌面版；追加 ?mobile=1 / ?pad=1 可强制对应适配版。 */
+/* Web 端设备检测：手机 → mobile.html；平板（含 iPad / Android Pad）与桌面共用本页桌面布局。
+   在 URL 后追加 ?desktop=1 可强制使用桌面版；追加 ?mobile=1 可强制手机适配版；?pad=1 现在等同于桌面版。 */
 (function () {
   try {
     var q = location.search || "";
-    if (/[?&](desktop|mobile|pad)=1/.test(q)) return;
+    if (/[?&]desktop=1/.test(q) || /[?&]pad=1/.test(q)) return;
+    if (/[?&]mobile=1/.test(q)) { location.replace("./mobile.html" + q + location.hash); return; }
     var ua = navigator.userAgent || "";
     var touch = navigator.maxTouchPoints || 0;
     var sw = screen.width || window.innerWidth || 1280;
@@ -22,9 +23,7 @@
     var isIPad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && touch > 1);
     var phoneUA = /iPhone|iPod|Windows Phone|BlackBerry|Opera Mini|IEMobile/i.test(ua) || (/Android/i.test(ua) && /Mobile/i.test(ua)) || (/Mobile/i.test(ua) && !isIPad);
     var isPhone = !isIPad && (phoneUA || minSide < 600);
-    var isPad = !isPhone && (isIPad || /Android/i.test(ua) || (touch > 0 && minSide >= 600 && minSide < 1100));
     if (isPhone) { location.replace("./mobile.html" + q + location.hash); return; }
-    if (isPad) { location.replace("./pad.html" + q + location.hash); return; }
   } catch (e) {}
 })();
 </script>
@@ -125,7 +124,7 @@
 <div id="dialogRoot"></div>
 <div id="toastRoot" class="toast-root"></div>
 <div id="spriteRoot"></div>
-<input type="file" id="filePick" hidden multiple>
+<input type="file" id="filePick" class="file-pick" multiple tabindex="-1" aria-hidden="true">
 
 <script src="./js/icons.js"></script>
 <script src="./js/util.js"></script>
@@ -140,6 +139,7 @@
 <script src="./js/hanzi.js"></script>
 <script src="./js/reader.js"></script>
 <script src="./js/library.js"></script>
+<script src="./js/recommend.js"></script>
 <script src="./js/notes.js"></script>
 <script src="./js/excerpts.js"></script>
 <script src="./js/stats.js"></script>

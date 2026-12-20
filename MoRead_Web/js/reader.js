@@ -19,6 +19,21 @@ MR.reader = (function () {
   ];
   const AUTO_TURNS = [0, 10, 15, 20, 30, 60];
 
+  /* 双栏阅读：仅 Web 非手机入口（桌面 / iPad 共用的 index.html）可用 */
+  function dualSupported() {
+    return !(window.MR_WEB && window.MR_WEB.ui === "mobile");
+  }
+  function computeColumnMetrics(clipW) {
+    const w = Math.max(120, clipW || 120);
+    const ch = R.content && R.content.chapters && R.content.chapters[R.chapter];
+    const isComic = !!(ch && ch.kind === "comic");
+    const canDual = dualSupported() && !!(R.cfg && R.cfg.dualColumn) && R.side === "paged" && !isComic && w >= 520;
+    if (!canDual) return { dual: false, colW: w, gap: 0, step: w };
+    const gap = Math.max(20, Math.min(44, Math.round((Number(R.cfg.fontSize) || 19) * 1.7)));
+    const colW = Math.max(120, Math.floor((w - gap) / 2));
+    return { dual: true, colW, gap, step: 2 * (colW + gap) };
+  }
+
   const R = {
     book: null, content: null, cfg: null, pal: null,
     chapter: 0, page: 0, pageCount: 1, scroll: 0, cw: 320,
@@ -314,11 +329,14 @@ MR.reader = (function () {
     rd.style.setProperty("--r-ls", c.letterSpacing + "em");
     rd.style.setProperty("--r-ps", c.paragraphSpacing + "em");
     rd.style.setProperty("--r-ff", store.fontStack(c.fontFamily));
-    rd.style.setProperty("--r-imgh", R.content && R.content.format === "CBZ" ? "84vh" : "60vh");
-    const W = rv.clientWidth || window.innerWidth;
+    const page = $("readerPage"), clip = $("readerClip");
     const H = rv.clientHeight || window.innerHeight;
-    R.cw = Math.max(120, W - c.margin * 2);
-    rv.style.setProperty("--r-colw", R.cw + "px");
+    const W = (clip && clip.clientWidth) || (rv.clientWidth || window.innerWidth) - c.margin * 2;
+    const metrics = computeColumnMetrics(W);
+    R.cw = metrics.step; R.colW = metrics.colW; R.colGap = metrics.gap; R.dual = metrics.dual;
+    rv.style.setProperty("--r-colw", metrics.colW + "px");
+    rv.style.setProperty("--r-colgap", metrics.gap + "px");
+    if (page) page.classList.toggle("dual", metrics.dual);
     rv.style.setProperty("--r-mx", c.margin + "px");
     rv.style.setProperty("--r-mt", "54px");
     rv.style.setProperty("--r-mb", "46px");
@@ -337,7 +355,7 @@ MR.reader = (function () {
     Object.assign(s, {
       fontFamily: R.cfg.fontFamily, fontSize: R.cfg.fontSize, lineHeight: R.cfg.lineHeight,
       letterSpacing: R.cfg.letterSpacing, margin: R.cfg.margin, paragraphSpacing: R.cfg.paragraphSpacing,
-      justify: R.cfg.justify, pageMode: R.cfg.pageMode, convert: R.cfg.convert, autoTurnSec: R.cfg.autoTurnSec,
+      justify: R.cfg.justify, pageMode: R.cfg.pageMode, dualColumn: !!R.cfg.dualColumn, convert: R.cfg.convert, autoTurnSec: R.cfg.autoTurnSec,
     });
     s.brightness = R.cfg.brightness != null ? R.cfg.brightness : s.brightness;
     s.blueLight = R.cfg.blueLight != null ? R.cfg.blueLight : s.blueLight;
@@ -544,15 +562,19 @@ MR.reader = (function () {
   }
 
   function measurePages() {
-    const c = $("readerContent"), page = $("readerPage"), clip = $("readerClip");
-    // 以裁剪层实际宽度为准：Pad 版会在两侧留白使版心居中，此时不能直接用页面宽度减页边距
-    const cw = Math.max(120, (clip && clip.clientWidth) || ((page.clientWidth || window.innerWidth) - R.cfg.margin * 2));
-    R.cw = cw;
-    $("readerView").style.setProperty("--r-colw", cw + "px");
+    const c = $("readerContent"), page = $("readerPage"), clip = $("readerClip"), view = $("readerView");
+    // 以裁剪层实际宽度为准：宽屏 / iPad 共用桌面版心并居中，此时不能直接用页面宽度减页边距
+    const avail = Math.max(120, (clip && clip.clientWidth) || ((page.clientWidth || window.innerWidth) - R.cfg.margin * 2));
+    const metrics = computeColumnMetrics(avail);
+    R.cw = metrics.step; R.colW = metrics.colW; R.colGap = metrics.gap; R.dual = metrics.dual;
+    view.style.setProperty("--r-colw", metrics.colW + "px");
+    view.style.setProperty("--r-colgap", metrics.gap + "px");
+    if (page) page.classList.toggle("dual", metrics.dual);
     c.classList.remove("anim");
     c.style.transform = "translateX(0)";
     const total = c.scrollWidth;
-    R.pageCount = Math.max(1, Math.round(total / cw));
+    if (metrics.dual) R.pageCount = Math.max(1, Math.ceil((total + metrics.gap - 1) / metrics.step));
+    else R.pageCount = Math.max(1, Math.round(total / metrics.colW));
     if (R.page >= R.pageCount) R.page = R.pageCount - 1;
   }
 
@@ -625,7 +647,7 @@ MR.reader = (function () {
     applyPalette();
     const ch = R.content.chapters[R.chapter];
     if (R.side === "paged" && ch.kind !== "comic") {
-      const ratio = R.pageCount > 1 ? R.page / R.pageCount : 0;
+      const ratio = R.pageCount > 1 ? R.page / (R.pageCount - 1) : 0;
       measurePages();
       R.page = Math.min(R.pageCount - 1, Math.max(0, Math.round(ratio * (R.pageCount - 1))));
       showPage(false);
@@ -1321,6 +1343,7 @@ MR.reader = (function () {
           inner.querySelectorAll(".mode-pill").forEach((p) => p.classList.toggle("active", p.dataset.mode === s.mode));
           inner.querySelectorAll(".theme-card").forEach((p) => p.classList.toggle("active", p.dataset.theme === s.theme));
           inner.querySelectorAll("[data-pmode]").forEach((p) => p.classList.toggle("active", p.dataset.pmode === c.pageMode));
+          inner.querySelectorAll("[data-dual]").forEach((p) => p.classList.toggle("active", (!!c.dualColumn) === (p.dataset.dual === "1")));
           inner.querySelectorAll("[data-convert]").forEach((p) => p.classList.toggle("active", (c.convert || "none") === p.dataset.convert));
           inner.querySelectorAll("[data-auto]").forEach((p) => p.classList.toggle("active", Number(p.dataset.auto) === Number(c.autoTurnSec)));
           inner.querySelectorAll("[data-font]").forEach((p) => p.classList.toggle("active", p.dataset.font === c.fontFamily));
@@ -1349,6 +1372,14 @@ MR.reader = (function () {
           if (mp) { setMode(mp.dataset.mode); syncControls(); return; }
           const tc = e.target.closest(".theme-card");
           if (tc) { setTheme(tc.dataset.theme); syncControls(); return; }
+          const dl = e.target.closest("[data-dual]");
+          if (dl) {
+            const on = dl.dataset.dual === "1";
+            if (on && R.cfg.pageMode !== "paged") updateCfg({ dualColumn: true, pageMode: "paged" });
+            else updateCfg({ dualColumn: on });
+            syncControls();
+            return;
+          }
           const pm = e.target.closest("[data-pmode]");
           if (pm) { updateCfg({ pageMode: pm.dataset.pmode }); syncControls(); return; }
           const cv = e.target.closest("[data-convert]");
@@ -1407,13 +1438,21 @@ MR.reader = (function () {
   }
 
   function typeHtml() {
+    const dualUi = dualSupported() ? (
+      '<div style="font-size:12.5px;color:var(--faint);margin:2px 0 8px">分栏（仅桌面 / 平板 Web）</div>' +
+      '<div class="opt-grid" style="margin-bottom:10px">' +
+        '<button class="opt-pill" data-dual="0">单栏</button>' +
+        '<button class="opt-pill" data-dual="1">双栏</button>' +
+      '</div>' +
+      '<div style="font-size:11.5px;color:var(--faint);margin:-4px 0 10px;line-height:1.55">双栏在左右翻页模式下每屏显示两栏；屏幕过窄时会自动退回单栏，手机版不提供。</div>'
+    ) : "";
     return '<div class="sub-block" style="padding:0;margin:0;box-shadow:none;background:transparent">' +
       '<div style="font-size:12.5px;color:var(--faint);margin:2px 0 8px">翻页方式</div>' +
       '<div class="opt-grid" style="margin-bottom:10px">' +
         '<button class="opt-pill" data-pmode="paged">' + "左右翻页" + '</button>' +
         '<button class="opt-pill" data-pmode="scroll">上下滚动</button>' +
         '<button class="opt-pill" data-pmode="memorial">奏折</button>' +
-      "</div>" +
+      "</div>" + dualUi +
       '<div style="font-size:12.5px;color:var(--faint);margin:2px 0 8px">简繁转换（只影响显示，不改原书）</div>' +
       '<div class="opt-grid" style="margin-bottom:10px">' +
         '<button class="opt-pill" data-convert="none">原文</button>' +
@@ -1446,7 +1485,7 @@ MR.reader = (function () {
     const s = state.settings;
     Object.assign(s, {
       fontFamily: R.cfg.fontFamily, fontSize: R.cfg.fontSize, lineHeight: R.cfg.lineHeight, letterSpacing: R.cfg.letterSpacing,
-      margin: R.cfg.margin, paragraphSpacing: R.cfg.paragraphSpacing, justify: R.cfg.justify, pageMode: R.cfg.pageMode,
+      margin: R.cfg.margin, paragraphSpacing: R.cfg.paragraphSpacing, justify: R.cfg.justify, pageMode: R.cfg.pageMode, dualColumn: !!R.cfg.dualColumn,
       convert: R.cfg.convert,
       autoTurnSec: R.cfg.autoTurnSec, brightness: R.cfg.brightness, blueLight: R.cfg.blueLight,
     });
@@ -1455,7 +1494,7 @@ MR.reader = (function () {
       if (b.id === R.book.id) return;
       b.reading = Object.assign({}, b.reading, {
         fontFamily: s.fontFamily, fontSize: s.fontSize, lineHeight: s.lineHeight, letterSpacing: s.letterSpacing,
-        margin: s.margin, paragraphSpacing: s.paragraphSpacing, justify: s.justify, pageMode: s.pageMode, convert: s.convert, autoTurnSec: s.autoTurnSec,
+        margin: s.margin, paragraphSpacing: s.paragraphSpacing, justify: s.justify, pageMode: s.pageMode, dualColumn: !!s.dualColumn, convert: s.convert, autoTurnSec: s.autoTurnSec,
       });
       MR.store.persistBookDebounced(b);
     });

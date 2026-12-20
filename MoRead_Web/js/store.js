@@ -14,6 +14,7 @@ MR.store = (function () {
     paragraphSpacing: 1.0,
     justify: true,
     pageMode: "paged",
+    dualColumn: false,
     convert: "none",
     autoTurnSec: 0,
   };
@@ -41,6 +42,7 @@ MR.store = (function () {
     paragraphSpacing: 1.0,
     justify: true,
     pageMode: "paged",
+    dualColumn: false,
     convert: "none",
     autoTurnSec: 0,
     showEndCard: true,
@@ -227,9 +229,10 @@ MR.store = (function () {
       fontFamily: s.fontFamily, fontSize: Number(s.fontSize) || 19, lineHeight: Number(s.lineHeight) || 1.85,
       letterSpacing: Number(s.letterSpacing), margin: Number(s.margin) || 22,
       paragraphSpacing: Number(s.paragraphSpacing) || 1.0, justify: s.justify !== false,
-      pageMode: normPageMode(s.pageMode), convert: normConvert(s.convert), autoTurnSec: Number(s.autoTurnSec) || 0,
+      pageMode: normPageMode(s.pageMode), dualColumn: !!s.dualColumn, convert: normConvert(s.convert), autoTurnSec: Number(s.autoTurnSec) || 0,
     };
     const cfg = book && book.reading ? Object.assign({}, base, book.reading) : base;
+    cfg.dualColumn = !!cfg.dualColumn;
     cfg.fontSize = Number(cfg.fontSize) || 19;
     cfg.lineHeight = Number(cfg.lineHeight) || 1.85;
     cfg.letterSpacing = Number(cfg.letterSpacing) || 0;

@@ -25,11 +25,11 @@
 | Android Pad 版 | [`MoRead_Android_Pad/`](MoRead_Android_Pad/) | Android 6.0+，横竖屏自适应 | `com.moread.pad` → `MoRead_Android_Pad_1.17.apk` | 1.17 |
 | iOS 手机版 | [`MoRead_iOS/`](MoRead_iOS/) | iOS / iPadOS 14.0+ | `com.moread.ios` → `MoRead_iOS_1.17.ipa`（未签名，需自签） | 1.17 |
 | iOS HD 版（iPad） | [`MoRead_iOS_HD/`](MoRead_iOS_HD/) | iPadOS 14.0+ | `com.moread.ioshd` → `MoRead_iOS_HD_1.17.ipa`（未签名，需自签） | 1.17 |
-| Web 网页版 | [`MoRead_Web/`](MoRead_Web/) | 现代浏览器（桌面 / 手机 / 平板自适应） | 纯静态站点：`index.html`（桌面）+ `mobile.html`（手机）+ `pad.html`（平板），可直接上传 InfinityFree | 1.17 |
+| Web 网页版 | [`MoRead_Web/`](MoRead_Web/) | 现代浏览器（桌面 / iPad / 手机自适应） | 纯静态站点：`index.html`（桌面与 iPad / 平板共用）+ `mobile.html`（手机）+ `books/`（作者推荐 EPUB），可直接上传 InfinityFree | 1.17 |
 
 - 手机版与 Pad 版 Android 包名不同，可在同一台设备上共存安装。
 - iOS 手机版是 Android 手机版前端的直接移植（同一套移动端 UI + Swift WKWebView 原生壳）；iOS HD 版移植 Windows 桌面端的界面与 Rust 后端，按 iPad 触控场景裁掉了无法使用的桌面专属功能（见下文对照表）。
-- Web 版以 Windows 桌面版为功能蓝本移植为纯浏览器应用，入口页会按设备自动跳转到桌面 / 手机 / 平板适配 HTML，详见 [`MoRead_Web/README.md`](MoRead_Web/README.md)。
+- Web 版以 Windows 桌面版为功能蓝本移植为纯浏览器应用，iPad / 平板与桌面共用 `index.html`，检测到手机时跳转 `mobile.html`；桌面与平板支持双栏阅读，并提供「作者推荐」作为无法导入本地文件时的兜底书源，详见 [`MoRead_Web/README.md`](MoRead_Web/README.md)。
 
 ## 二、界面
 
@@ -92,7 +92,9 @@ Android 手机版、Pad 版与 iOS 手机版全部 UI 为移动端重写：手�
 `MoRead_Web/` 是纯静态网页应用：InfinityFree 等免费主机只负责分发 HTML / CSS / JS / 字体文件，不需要 PHP、数据库、Node 或任何服务端程序。
 
 - 将 `MoRead_Web/` 下全部文件（保持 `css/`、`js/`、`assets/` 相对位置不变，字体文件必须一起上传）上传到 InfinityFree 的 `htdocs/`，访问域名即可；完整步骤、Cookie 说明与边界见 [`MoRead_Web/README.md`](MoRead_Web/README.md)。
-- 入口与适配：根目录 `index.html` 为桌面宽屏版，同时内置设备检测 —— 检测到手机 UA / 手机分辨率时自动跳转 `mobile.html`，检测到平板时自动跳转 `pad.html`；可用 `?desktop=1` / `?mobile=1` / `?pad=1` 强制指定。
+- 入口与适配：根目录 `index.html` 为桌面 / 平板共用宽屏版（含设备检测，检测到手机 UA / 手机分辨率时自动跳转 `mobile.html`；iPad 与平板不再跳转 Pad 页）；可用 `?desktop=1` / `?mobile=1` 强制指定，`?pad=1` 等同于桌面版；旧 `pad.html` 仅保留自动跳转到 `index.html?desktop=1`。
+- 作者推荐：`MoRead_Web/books/` 目录下放入 `.epub` 文件即可（连同 `books/.htaccess` 的 `Options +Indexes` 一起上传，Web 版会自动发现并显示在书架「作者推荐」；不支持目录索引的托管可改用 `books/manifest.json`）。点击卡片即可下载解析并直接阅读，作为访客无法导入本地文件时的兜底书源。
+- 双栏阅读（仅 Web 的桌面 / 平板入口，手机版不提供）：阅读器「样式 → 版式 → 分栏」或设置「阅读偏好 → 双栏阅读」，左右翻页模式下每屏显示两栏；窗口过窄或滚动 / 奏折 / 漫画模式自动回退单栏。
 - 本地预览：`cd MoRead_Web && python -m http.server 8765`，浏览器打开 `http://127.0.0.1:8765/`（请勿直接双击 `file://` 打开）。
 - 数据保存：书籍正文与封面保存在浏览器 IndexedDB；阅读进度在写入 IndexedDB 的同时写入 Cookie（`moread_progress`，最多保留最近约 40 本、约 3.6 KB，超出自动裁剪）并在下次打开时回填；主题、排版等本地设置额外镜像到 localStorage；AI 配置与对话保存在 localStorage。
 - 导入格式：EPUB、TXT、Markdown、FB2、HTML、CBZ / ZIP 漫画；**仅使用随站点托管的 4 款字体**（`assets/fonts/`，不读取系统字体、不支持导入本地字体）。
@@ -122,7 +124,8 @@ Android 手机版、Pad 版与 iOS 手机版全部 UI 为移动端重写：手�
 | 番茄书库（BetterTND） | ✓ | ✓ | ✗ | ✗ | ✗ | ✗ | ✗ |
 | 数据目录迁移 / 拖动导入 / 命令面板 | ✓ | ✓ | ✗ | ✗ | ✗（用 JSON 备份替代迁移） | ✗ | ✗ |
 | 系统字体枚举 / 锁屏密码 | ✓ | 部分（导入字体） | ✗（字体走文件导入） | ✗（字体走文件导入） | ✗（字体走文件导入） | 部分（导入字体） | ✗（仅站点托管的 4 款内置字体） |
-| 横竖屏 / 多端尺寸适配 | 窗口响应式 | 窗口响应式 | 竖屏优先 | ✓ 横竖转屏自适应 | ✓ 竖屏优先 / 可转横屏 | ✓ 横竖屏自适应 | ✓ 桌面 / 手机 / 平板三套入口自动跳转 |
+| 横竖屏 / 多端尺寸适配 | 窗口响应式 | 窗口响应式 | 竖屏优先 | ✓ 横竖转屏自适应 | ✓ 竖屏优先 / 可转横屏 | ✓ 横竖屏自适应 | ✓ 桌面 / 平板共用桌面版，手机自动跳转 mobile.html |
+| 双栏阅读 | ✓ | ✓ | — | — | — | — | ✓ 仅 Web 桌面 / 平板 |
 
 ### iOS HD 相对 Windows 桌面版裁剪的功能
 
@@ -152,7 +155,7 @@ Android 手机 / Pad 与 iOS 手机只保留以下 4 款内置字体（其余旧
 - **macOS 桌面版（`MoRead_MacOS/`）**：移植自 Windows 版，完整保留全部桌面功能；`windows-sys` 依赖改为仅 Windows 条件编译，`explorer` / `rundll32` 等替换为 macOS 的 `open`，临时目录迁移到 `~/Library/Caches/com.moread.macos/temp`，应用标识 `com.moread.macos`，生成 `.dmg` 与 `.zip` 通用二进制包。
 - **iOS 手机版（`MoRead_iOS/`）**：直接移植 Android 手机版前端，新增 Swift 原生壳（`AppDelegate.swift`、`ViewController.swift`、`LocalServer.swift`）：WKWebView + 127.0.0.1 本地 HTTP 资源服务、`window.AndroidBridge` 兼容层、URLSession 原生网络代理（保留自定义 HTTP 方法 / 二进制 base64 协商头）、系统文件选择器返回真实 `File` 对象、分享面板、触感反馈、状态栏 / 全屏 / 常亮控制、前后台 pause / resume 事件。
 - **iOS HD 版（`MoRead_iOS_HD/`）**：Tauri 2 iOS 移动端工程，复用 Windows 版 Rust 后端与界面；为 iOS 目标增加大量条件编译（托盘、全局快捷键、`rfd` 文件对话框、多窗口命令改为 `tauri-plugin-dialog` / 安全桩函数），前端在 iPad 上以应用内设置覆盖层呈现设置，并隐藏小窗、番茄书库等桌面专属入口。
-- **Web 网页版（`MoRead_Web/`）**：以 Windows 版为功能蓝本的纯静态网页应用。三套入口：`index.html`（桌面侧栏版，内置设备检测自动跳转）、`mobile.html`（手机适配）、`pad.html`（平板适配）。解析、存储与阅读器全部由浏览器端原生 JavaScript 实现；书籍存 IndexedDB，阅读进度额外写入 Cookie（`moread_progress`，超出自动裁剪并可在下次打开时回填），设置镜像到 localStorage；字体仅使用随站点托管的 4 款内置字体；砍掉小窗、番茄书库、快捷键、系统托盘、WebDAV、PDF 等无法在浏览器实现的功能，保留 AI 问答、RSS、EPUB / TXT / Markdown / FB2 / HTML / CBZ 导入、笔记摘录统计与备份恢复。无需服务器运行时，直接上传 InfinityFree 即可访问（说明见 [`MoRead_Web/README.md`](MoRead_Web/README.md)）。
+- **Web 网页版（`MoRead_Web/`）**：以 Windows 版为功能蓝本的纯静态网页应用。两套主入口：`index.html`（桌面宽屏侧栏版，iPad / 平板与电脑共用同一份 HTML / CSS，内置设备检测，手机自动跳转）、`mobile.html`（手机适配）；`pad.html` 仅作旧链接重定向。桌面与平板 Web 支持双栏阅读（手机版不提供）；书架「作者推荐」自动读取 `books/` 下的 EPUB，点击即可直接阅读，作为文件无法导入时的兜底书源。解析、存储与阅读器全部由浏览器端原生 JavaScript 实现；书籍存 IndexedDB，阅读进度额外写入 Cookie（`moread_progress`，超出自动裁剪并可在下次打开时回填），设置镜像到 localStorage；字体仅使用随站点托管的 4 款内置字体；砍掉小窗、番茄书库、快捷键、系统托盘、WebDAV、PDF 等无法在浏览器实现的功能，保留 AI 问答、RSS、EPUB / TXT / Markdown / FB2 / HTML / CBZ 导入、笔记摘录统计与备份恢复。无需服务器运行时，直接上传 InfinityFree 即可访问（说明见 [`MoRead_Web/README.md`](MoRead_Web/README.md)）。
 
 ### 动效增强（Windows / macOS / Android 手机 / Android Pad / iOS 手机 / iOS HD）
 
@@ -254,8 +257,9 @@ Foryereader/
 │  └─ ios/build_ipa.sh
 ├─ MoRead_iOS_HD/           # iOS HD 版（Tauri 2 iOS，桌面端界面裁剪版）
 │  ├─ src/ · ui/ · capabilities/ · icons/ · Cargo.toml · tauri.conf.json
-├─ MoRead_Web/              # Web 网页版（纯静态：桌面 index.html / 手机 mobile.html / 平板 pad.html）
-│  ├─ index.html · mobile.html · pad.html
+├─ MoRead_Web/              # Web 网页版（纯静态：桌面/平板共用 index.html、手机 mobile.html、作者推荐 books/）
+│  ├─ index.html · mobile.html · pad.html（兼容重定向）
+│  ├─ books/（放入 .epub 即可；.htaccess 开启目录索引，manifest.json 为可选书单）
 │  ├─ css/（app.css · desktop.css · pad.css · web.css · reader.css）
 │  ├─ js/（bridge.js · db.js · store.js · web.js · import.js · reader.js …）
 │  └─ assets/fonts/（站点托管的 4 款内置字体）
@@ -295,7 +299,8 @@ Foryereader/
 - iOS 两个 IPA 为未签名包，须自签；签名过期后需重新签名安装（本地数据在重装前请备份）。
 - iOS HD 为 Tauri 移动端工程，系统仅允许单窗口；与桌面版相比裁掉了小窗 / 托盘 / 番茄书库 / 目录迁移等桌面专属功能。
 - Web 版为纯静态站点，InfinityFree 免费主机只托管静态文件，不提供任何服务端运行时；书籍与设置保存在当前浏览器（IndexedDB / localStorage / Cookie），更换域名或清理站点数据会丢失本地记录。阅读进度 Cookie 单条约 4 KB，仅保存最近约 40 本并在超出时自动裁剪。Web 版不支持 PDF、WebDAV、系统字体读取 / 本地字体导入、小窗、番茄书库与桌面快捷键；AI 与 RSS 由浏览器直连目标地址，受对方 CORS 策略限制。
-- Web 版手机 / 平板适配通过入口 `index.html` 的客户端检测跳转到 `mobile.html` / `pad.html` 实现（静态托管没有服务端 UA 重定向）；禁用 JavaScript 时不会自动跳转，可手动访问对应 HTML。
+- Web 版手机适配通过入口 `index.html` 的客户端检测跳转到 `mobile.html` 实现（静态托管没有服务端 UA 重定向）；iPad 与平板直接使用 `index.html` 桌面版，禁用 JavaScript 时不会自动跳转，手机可手动访问 `mobile.html`。
+- Web 版 iPad Safari 对 `display:none` 文件输入框的 `.click()` 有拦截，已改为视口内透明隐藏的 file input；若某些设备仍无法弹出系统文件选择器，可直接使用书架「作者推荐」中随站点 `books/` 目录托管的 EPUB 兜底阅读。
 
 ## 十、许可
 
