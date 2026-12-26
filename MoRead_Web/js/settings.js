@@ -1,6 +1,6 @@
 window.MR = window.MR || {};
 
-/* 设置（我的）：外观、阅读偏好、字体、AI、RSS、分类、数据备份与关于 */
+/* 设置（我的）：外观、阅读偏好、字体、分类、离线保存、数据备份与关于 */
 MR.settings = (function () {
   const U = MR.util;
   const esc = U.esc;
@@ -64,11 +64,8 @@ MR.settings = (function () {
     const lib = state().library;
     const themeName = (THEMES.find((t) => t.k === s.theme) || THEMES[0]).name;
     const modeName = (MODES.find((t) => t.k === s.mode) || MODES[0]).name;
-    const ai = state().ai || {};
-    const provName = ({ deepseek: "DeepSeek", openai: "OpenAI", moonshot: "Kimi", zhipu: "智谱", siliconflow: "硅基流动", ollama: "Ollama", custom: "自定义" }[ai.provider] || "未配置") + (ai.apiKey ? " · " + (ai.model || "") : "");
-    const feeds = (s.rssFeeds || []).length;
     const cats = allCategories();
-    let ver = "1.17";
+    let ver = "1.17-1227";
     try { ver = (typeof MR.bridge.version === "function" ? MR.bridge.version() : MR.bridge.version) || ver; } catch (e) {}
 
     root.innerHTML =
@@ -84,14 +81,13 @@ MR.settings = (function () {
         setRow("font", "字体管理", "站点内置 " + FONTS.length + " 款字体", "sub-fonts", "font") +
       "</div></div>" +
 
-      '<div class="set-group"><div class="set-group-title">' + MR.icon("sparkle") + '智能与内容</div><div class="set-card">' +
-        setRow("sparkle", "AI 问答", ai.apiKey || ai.provider === "ollama" ? provName : "未配置 · 点击设置", "ai", "sparkle") +
-        setRow("rss", "RSS 报纸", feeds ? feeds + " 个订阅" : "订阅博客与网站", "rss", "rss") +
+'<div class="set-group"><div class="set-group-title">' + MR.icon("tag") + '内容</div><div class="set-card">' +
         setRow("tag", "分类管理", cats.length ? cats.length + " 个分类" : "为书籍建立分类", "sub-cats", "tag") +
       "</div></div>" +
 
       '<div class="set-group"><div class="set-group-title">' + MR.icon("folder") + '数据与存储</div><div class="set-card">' +
         '<div class="set-row" id="setStorageRow"><div class="set-ico">' + MR.icon("info") + '</div><div class="set-text"><b>存储用量</b><small id="setStorageSub">正在估算…</small></div><div class="set-val" id="setStorageVal">—</div></div>' +
+        setRow("offline", "保存离线网页", "拉取全部静态资源，配合浏览器保存离线使用", "offline", "download") +
         setRow("download", "导出备份", "书架信息、设置、进度、笔记与统计", "export", "download") +
         setRow("upload", "导入备份", "从备份 JSON 恢复（覆盖当前数据）", "import", "upload") +
         setRow("shield", "恢复出厂设置", "清空所有书籍、设置与统计", "reset", "trash", true) +
@@ -127,18 +123,25 @@ MR.settings = (function () {
     if (!row) return;
     const act = row.dataset.set;
     MR.bridge.haptic();
-    if (act === "ai") { MR.ai.open(); if (!isAiConfigured()) setTimeout(() => MR.ai.openConfig(), 420); return; }
-    if (act === "rss") { MR.rss.openManager(); return; }
     if (act === "sub-appear") { openAppearance(); return; }
     if (act === "sub-read") { openReading(); return; }
     if (act === "sub-fonts") { openFonts(); return; }
     if (act === "sub-cats") { openCategories(); return; }
     if (act === "sub-about" || act === "sub-about2") { openAbout(); return; }
+    if (act === "offline") { saveOfflinePage(); return; }
     if (act === "export") { exportBackup(); return; }
     if (act === "import") { importBackup(); return; }
     if (act === "reset") { factoryReset(); return; }
   }
-  function isAiConfigured() { const c = state().ai || {}; return !!(c.apiKey && c.baseUrl && c.model) || c.provider === "ollama"; }
+  async function saveOfflinePage() {
+    if (!MR.webx || !MR.webx.saveOffline) { MR.ui.toast("离线保存不可用", "warn"); return; }
+    MR.ui.toast("正在拉取静态资源并生成离线网页…", "ok", 1800);
+    try {
+      const r = await MR.webx.saveOffline();
+      MR.ui.toast("离线网页已生成（" + U.fmtSize(r.bytes) + "），请保存下载的 HTML 文件", "ok", 2600);
+    } catch (e) { MR.ui.toast("保存失败：" + (e && e.message || e), "warn", 2200); }
+  }
+  function isAiConfigured() { return false; }
 
   async function loadStorageEstimate() {
     const sub = $("setStorageSub"), val = $("setStorageVal");
@@ -154,6 +157,28 @@ MR.settings = (function () {
   }
 
   /* ============================ 外观 ============================ */
+  function rgbText(hex) {
+    const h = MR.store.normalizeHex(hex);
+    if (!h) return "";
+    const n = parseInt(h.slice(1), 16);
+    return [255, 255, 255].map((m, i) => (n >> ((2 - i) * 8)) & 255).join(",");
+  }
+  function hexFromRgbText(v) {
+    const m = String(v || "").match(/(-?\d+)\s*[,，\s]\s*(-?\d+)\s*[,，\s]\s*(-?\d+)/);
+    if (!m) return "";
+    const c = [1, 2, 3].map((i) => Math.max(0, Math.min(255, Number(m[i]))));
+    return "#" + c.map((x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  function colorCodeInputs(prefix, value, placeholder, label) {
+    const hex = MR.store.normalizeHex(value) || "";
+    return '<div class="color-code-row" data-cprefix="' + prefix + '">' +
+      '<span class="color-dot" id="' + prefix + 'Dot" style="background:' + esc(hex || "transparent") + '"></span>' +
+      '<input class="input code-hex" id="' + prefix + 'Hex" type="text" autocomplete="off" spellcheck="false" maxlength="7" placeholder="' + placeholder + '" value="' + esc(hex) + '">' +
+      '<input class="input code-rgb" id="' + prefix + 'Rgb" type="text" autocomplete="off" spellcheck="false" placeholder="R,G,B" value="' + esc(rgbText(hex)) + '">' +
+      '<button class="btn sm primary" id="' + prefix + 'Apply" type="button">' + (label || "应用") + "</button>" +
+    "</div>";
+  }
+
   function openAppearance() {
     openSubpage("外观主题", (body) => {
       const s = S();
@@ -172,33 +197,60 @@ MR.settings = (function () {
           '<div class="swatches">' +
             '<button class="swatch' + (!accent ? " active" : "") + '" data-ac="" style="background:' + (s.theme === "paper" ? "#5C4033" : s.theme === "minimal" ? "#1F6F5C" : "#6C79F0") + '" title="主题默认"></button>' +
             MR.store.ACCENTS.map((a) => '<button class="swatch' + (accent === a.color ? " active" : "") + '" data-ac="' + a.color + '" style="background:' + a.color + '" title="' + a.name + '"></button>').join("") +
-            '<label class="swatch custom" title="自定义颜色"><input type="color" id="acCustom" value="' + esc(accent || "#6C79F0") + '"></label>' +
           "</div>" +
+          '<div class="sub-note" style="margin-top:10px">输入 16 进制（如 #6C79F0）或 RGB（如 108,121,240）后点「应用」。</div>' +
+          colorCodeInputs("ac", accent && /^#[0-9a-f]{6}$/i.test(accent) ? accent : "", "#6C79F0") +
         "</div>" +
-        '<div class="sub-block"><h4>自定义底色</h4>' +
-          '<div class="swatches">' +
+        '<div class="sub-block"><h4>背景色</h4>' +
+          '<div class="swatches" style="margin-bottom:10px">' +
             '<button class="swatch' + (!s.bgColor ? " active" : "") + '" data-bg="" style="background:var(--surface);display:grid;place-items:center;font-size:10px;color:var(--faint)">默认</button>' +
-            '<label class="swatch custom" title="选择底色"><input type="color" id="bgCustom" value="' + esc(s.bgColor || "#E7EAF0") + '"></label>' +
             (s.bgColor ? '<span style="font-size:12px;color:var(--faint);align-self:center">当前 ' + esc(s.bgColor) + "</span>" : "") +
           "</div>" +
-          '<div class="sub-note">底色会在浅色模式下覆盖书架背景；阅读器底色可在阅读样式 → 外观中单独调整。</div>' +
+          colorCodeInputs("bg", s.bgColor || "", "#E7EAF0") +
+          '<div class="sub-note">输入 16 进制（如 #E7EAF0）或 RGB（如 231,234,240）后点「应用」：会以此颜色推导整套页面、卡片、输入框与文字配色，而不是覆盖一层蒙版。阅读器底色仍可在阅读样式 → 外观中单独调整。</div>' +
         "</div>";
+      const syncDots = () => {
+        const ad = body.querySelector("#acDot"), bd = body.querySelector("#bgDot");
+        if (ad) ad.style.background = MR.store.normalizeHex(S().accent) || "transparent";
+        if (bd) bd.style.background = MR.store.normalizeHex(S().bgColor) || "transparent";
+      };
+      const applyCode = (prefix) => {
+        const hexIn = body.querySelector("#" + prefix + "Hex");
+        const rgbIn = body.querySelector("#" + prefix + "Rgb");
+        let hex = MR.store.normalizeHex(hexIn ? hexIn.value : "");
+        if (!hex) hex = hexFromRgbText(rgbIn ? rgbIn.value : "");
+        if (!hex) { MR.ui.toast("请输入有效的 16 进制（#RRGGBB）或 RGB（r,g,b）", "warn", 2000); return; }
+        if (prefix === "ac") S().accent = hex; else S().bgColor = hex;
+        MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body);
+        MR.ui.toast("已应用 " + hex, "ok", 1200);
+      };
       body.onclick = (e) => {
         const th = e.target.closest("[data-th]");
-        if (th) { S().theme = th.dataset.th; MR.store.saveSettings(); MR.store.applyAppearance(); body.parentNode.rerender && 0; reRender(body); return; }
+        if (th) { S().theme = th.dataset.th; MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body); return; }
         const md = e.target.closest("[data-md]");
         if (md) { S().mode = md.dataset.md; MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body); return; }
         const ac = e.target.closest("[data-ac]");
         if (ac) { S().accent = ac.dataset.ac; MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body); return; }
         const bg = e.target.closest("[data-bg]");
         if (bg) { S().bgColor = ""; MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body); return; }
+        if (e.target.closest("#acApply")) { applyCode("ac"); return; }
+        if (e.target.closest("#bgApply")) { applyCode("bg"); return; }
       };
       body.oninput = (e) => {
-        if (e.target.id === "acCustom") { S().accent = e.target.value; MR.store.saveSettings(); MR.store.applyAppearance(); }
-        else if (e.target.id === "bgCustom") { S().bgColor = e.target.value; MR.store.saveSettings(); MR.store.applyAppearance(); }
+        const id = e.target.id;
+        if (id === "acHex" || id === "acRgb") {
+          const rgbIn = body.querySelector("#acRgb");
+          if (rgbIn) rgbIn.value = rgbText(e.target.value);
+          syncDots();
+        } else if (id === "bgHex" || id === "bgRgb") {
+          const rgbIn = body.querySelector("#bgRgb");
+          if (rgbIn) rgbIn.value = rgbText(e.target.value);
+          syncDots();
+        }
       };
       body.onchange = (e) => {
-        if (e.target.id === "acCustom" || e.target.id === "bgCustom") reRender(body);
+        if (e.target.id === "acRgb") { const h = hexFromRgbText(e.target.value); if (h) body.querySelector("#acHex").value = h; syncDots(); }
+        else if (e.target.id === "bgRgb") { const h = hexFromRgbText(e.target.value); if (h) body.querySelector("#bgHex").value = h; syncDots(); }
       };
     });
   }
@@ -230,6 +282,14 @@ MR.settings = (function () {
           "</div>" +
           '<div style="font-size:12.5px;color:var(--faint);margin:8px 0 4px">自动翻页</div>' +
           '<div class="opt-grid">' + [0, 10, 15, 20, 30, 60].map((n) => '<button class="opt-pill' + (Number(s.autoTurnSec) === n ? " active" : "") + '" data-rauto="' + n + '">' + (n ? n + " 秒" : "关闭") + "</button>").join("") + "</div>" +
+        "</div></div>" +
+        '<div class="sub-block"><h4>翻页区域</h4><div class="set-card" style="padding:10px 15px 12px">' +
+          '<div class="opt-grid" style="gap:8px">' +
+            '<button class="opt-pill' + ((s.tapZone || "lr") === "lr" ? " active" : "") + '" data-rtap="lr">右侧下一页 · 左侧上一页</button>' +
+            '<button class="opt-pill' + (s.tapZone === "both" ? " active" : "") + '" data-rtap="both">两侧翻页（左右都翻下一页）</button>' +
+            '<button class="opt-pill' + (s.tapZone === "ud" ? " active" : "") + '" data-rtap="ud">滚动时上下点击翻章</button>' +
+          "</div>" +
+          '<div class="sub-note" style="margin-top:10px">「两侧翻页」：点击屏幕左右两侧都翻到下一页，中间区域呼出菜单；「滚动时上下点击翻章」：在上下滚动 / 奏折模式下，点屏幕上方 1/4 跳上一章、下方 1/4 跳下一章，中间区域呼出菜单。</div>' +
         "</div></div>" +
         (dualSupported() ? '<div class="sub-block"><h4>双栏阅读（仅桌面 / 平板 Web）</h4><div class="set-card" style="padding:10px 15px 12px">' +
           '<div class="opt-grid">' +
@@ -273,6 +333,8 @@ MR.settings = (function () {
         if (cv) { S().convert = cv.dataset.rconv; MR.store.saveSettings(); reRender(body); return; }
         const au = e.target.closest("[data-rauto]");
         if (au) { S().autoTurnSec = Number(au.dataset.rauto); MR.store.saveSettings(); reRender(body); return; }
+        const tz = e.target.closest("[data-rtap]");
+        if (tz) { S().tapZone = tz.dataset.rtap; MR.store.saveSettings(); reRender(body); if (MR.ui && MR.ui.toast) MR.ui.toast("翻页区域已更新", "ok", 1200); return; }
       };
       body.oninput = (e) => {
         const r = e.target.closest("[data-rr]");
@@ -458,7 +520,7 @@ MR.settings = (function () {
 
   /* ============================ 关于 ============================ */
   function openAbout() {
-    let ver = "1.17";
+    let ver = "1.17-1227";
     try { ver = (typeof MR.bridge.version === "function" ? MR.bridge.version() : MR.bridge.version) || ver; } catch (e) {}
     openSubpage("关于墨悦", (body) => {
       body.innerHTML =
@@ -472,13 +534,13 @@ MR.settings = (function () {
           "阅读器：左右翻页（桌面 / 平板可开启双栏阅读）、上下滚动与奏折模式、三套主题 × 四种显示模式、亮度与蓝光、自动翻页、简繁转换<br>" +
           "内置字体：思源宋体 SemiBold、仓耳今楷、方正小标宋、MiSans（由站点托管字体文件，不读取系统字体）<br>" +
           "目录 / 进度 / 全书搜索 / 书签 / 划线五色 / 笔记 / 选词菜单 / 文末阅读卡片与分享<br>" +
-          "笔记聚合、摘录整理、阅读统计、AI 问答（OpenAI 兼容接口）、RSS 报纸、自定义分类、备份导出与恢复<br>" +
+          "笔记聚合、摘录整理、阅读统计、自定义分类、备份导出与恢复、离线网页保存、Cookie 进度保护<br>" +
           "「作者推荐」：自动读取站点根目录 books/ 下的 EPUB，点击即可直接阅读（无法导入本地文件时的兜底书源）<br>" +
           "两套布局：桌面与平板（含 iPad）共用桌面宽屏侧栏版 index.html；检测到手机或窄屏时自动跳转到手机适配页 mobile.html" +
         "</div></div>" +
         '<div class="set-group"><div class="set-group-title">' + MR.icon("info") + '为 Web 端做出的取舍</div><div class="set-card" style="padding:14px 16px;font-size:13px;line-height:1.9;color:var(--ink-2)">' +
           "移除了依赖桌面环境或浏览器无法实现的功能：<br>" +
-          "番茄书库、阅读小窗（mini）、老板键、系统托盘、全局快捷键、命令面板、窗口置顶与窗口控制、系统字体枚举与本地字体导入、WebDAV 同步、数据目录迁移、锁屏密码、PDF 解析、拖拽系统文件导入。<br>" +
+          "番茄书库、阅读小窗（mini）、老板键、系统托盘、全局快捷键、命令面板、窗口置顶与窗口控制、系统字体枚举与本地字体导入、数据目录迁移、锁屏密码、PDF 解析、拖拽系统文件导入。<br>" +
           "原本由 Rust 后端完成的解析、存储与网络请求，改为在浏览器中用纯 JavaScript 实现；书籍正文保存在 IndexedDB，设置、AI 配置与对话保存在 localStorage，阅读进度额外写入 Cookie。AI 与 RSS 由浏览器直接请求目标服务，若对方未开放跨域（CORS）则可能无法访问。"
         "</div></div>" +
         '<div class="sub-note" style="text-align:center">感谢使用墨悦。愿你在这里读到的每一页，都算数。</div>';

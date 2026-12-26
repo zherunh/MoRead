@@ -9,6 +9,8 @@ MoRead/*.dSYM/
 MoRead/MoReadData/
 MoRead/moread.portable
 MoRead/*.log
+MoRead/temp/
+MoRead/user/
 
 # Dependencies and editor files
 node_modules/
@@ -20,28 +22,27 @@ Thumbs.db
 # Local version log (not uploaded)
 log.md
 
-# Runtime data directories
-MoRead/temp/
-MoRead/user/
-
-
 # Android projects: local toolchain & build output (not committed)
 MoRead_Android/.tools/
 MoRead_Android/build/
 MoRead_Android/dist/
+MoRead_Android/user/
 MoRead_Android_Pad/.tools/
 MoRead_Android_Pad/build/
 MoRead_Android_Pad/dist/
+MoRead_Android_Pad/user/
 *.apk
+__pycache__/
+*.pyc
 
-# macOS / iOS / iOS HD ports: local build output (not committed)
-MoRead_MacOS/target/
-MoRead_MacOS/gen/
-MoRead_MacOS/build/
-MoRead_iOS/build/
-MoRead_iOS_HD/target/
-MoRead_iOS_HD/gen/
-MoRead_iOS_HD/build/
+# Web: local sample books are uploaded via FTP, not committed
+MoRead_Web/books/*.epub
+
+# Build tools cache, installer temp, local secrets
+tools/.cache/
+tools/.ftp.local.json
+installer/obj/
+installer/version.txt.bak
+
+# Release output
 /dist/
-*.ipa
-*.dmg

@@ -55,7 +55,7 @@ fn bootstrap_inner(app: &AppHandle) -> Result<Bootstrap, String> {
         stats,
         fonts,
         system_fonts: crate::fonts::system_fonts(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: crate::APP_VERSION.to_string(),
         data_dir: st.dir().to_string_lossy().to_string(),
     })
 }
@@ -1634,15 +1634,62 @@ pub fn settings_open(app: AppHandle, tab: Option<String>) -> Result<(), String> 
     let _ = win.unminimize();
     let wv: &tauri::Webview = win.as_ref();
     let _ = wv.show();
+    // 让设置弹窗始终在整个软件（主窗口）正中间打开
+    center_settings_over_main(&app, &win);
+    let _ = win.set_always_on_top(true);
     let _ = win.set_focus();
     let _ = app.emit_to(SETTINGS_WINDOW_LABEL, "settings-tab", tab.unwrap_or_default());
     let _ = app.emit_to(SETTINGS_WINDOW_LABEL, "settings-reload", true);
     Ok(())
 }
 
+/// 计算主窗口外框中心并把设置窗口摆到该中心；主窗口不可见时退回屏幕居中。
+fn center_settings_over_main(app: &AppHandle, win: &tauri::WebviewWindow) {
+    let ssize = match win.outer_size() {
+        Ok(s) if s.width > 0 && s.height > 0 => s,
+        _ => {
+            let _ = win.center();
+            return;
+        }
+    };
+    let placed = if let Some(main) = app.get_webview_window("main") {
+        if main.is_visible().unwrap_or(false) && !main.is_minimized().unwrap_or(false) {
+            match (main.outer_position(), main.outer_size()) {
+                (Ok(mp), Ok(ms)) if ms.width > 0 && ms.height > 0 => {
+                    let x = mp.x + (ms.width as i32 - ssize.width as i32) / 2;
+                    let y = mp.y + (ms.height as i32 - ssize.height as i32) / 2;
+                    Some((x, y))
+                }
+                _ => None,
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some((x, y)) = placed {
+        // 保证弹窗不会跑到主窗口外或屏幕外
+        if let Some(mon) = win.primary_monitor().ok().flatten().or_else(|| win.current_monitor().ok().flatten()) {
+            let mx = mon.position().x;
+            let my = mon.position().y;
+            let mw = mon.size().width as i32;
+            let mh = mon.size().height as i32;
+            let cx = x.clamp(mx, (mx + mw - ssize.width as i32).max(mx));
+            let cy = y.clamp(my, (my + mh - ssize.height as i32).max(my));
+            let _ = win.set_position(PhysicalPosition::new(cx, cy));
+            return;
+        }
+        let _ = win.set_position(PhysicalPosition::new(x, y));
+    } else {
+        let _ = win.center();
+    }
+}
+
 #[tauri::command]
 pub fn settings_close(app: AppHandle) {
     if let Some(win) = app.get_webview_window(SETTINGS_WINDOW_LABEL) {
+        let _ = win.set_always_on_top(false);
         let _ = win.hide();
     }
 }
@@ -1991,5 +2038,269 @@ pub fn copy_png_to_clipboard(png: Vec<u8>) -> Result<(), String> {
     {
         let _ = png;
         Err("当前平台暂不支持图片剪贴板".into())
+    }
+}
+
+/* ------------------------- 自定义小说存放目录 ------------------------- */
+
+const NOVEL_EXTS: [&str; 8] = ["epub", "txt", "md", "markdown", "html", "htm", "fb2", "cbz"];
+
+fn novel_ext_ok(p: &Path) -> bool {
+    p.extension()
+        .and_then(|e| e.to_str())
+        .map(|e| NOVEL_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+        .unwrap_or(false)
+}
+
+fn norm_path_str(p: &Path) -> String {
+    let canon = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    canon.to_string_lossy().to_ascii_lowercase().replace('/', "\\").trim_end_matches('\\').to_string()
+}
+
+fn same_path(a: &str, b: &Path) -> bool {
+    if a.trim().is_empty() {
+        return false;
+    }
+    norm_path_str(Path::new(a)) == norm_path_str(b)
+}
+
+fn is_novel_source(source: &str, root: &Path) -> bool {
+    if source.trim().is_empty() {
+        return false;
+    }
+    let sp = norm_path_str(Path::new(source));
+    let rp = norm_path_str(root);
+    sp.starts_with(&format!("{}\\", rp))
+}
+
+fn collect_novel_files(dir: &Path, depth: u8, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        if p.is_dir() {
+            if depth < 1 {
+                collect_novel_files(&p, depth + 1, out);
+            }
+        } else if novel_ext_ok(&p) {
+            out.push(p);
+        }
+    }
+}
+
+fn novel_scan_dir(app: &AppHandle, dir: &str) -> Result<NovelSyncReport, String> {
+    let root = PathBuf::from(dir);
+    let mut report = NovelSyncReport { dir: dir.to_string(), ..Default::default() };
+    if !root.is_dir() {
+        report.message = "目录不存在".into();
+        return Ok(report);
+    }
+    let st = app.state::<AppState>();
+    let data_dir = st.dir();
+    let mut files: Vec<PathBuf> = Vec::new();
+    collect_novel_files(&root, 0, &mut files);
+    files.sort();
+    let mut changed = false;
+    {
+        let mut lib = st.library.lock().unwrap();
+        // 1) 目录里已删除的文件，对应书架条目同步移除
+        let before = lib.len();
+        lib.retain(|b| {
+            if is_novel_source(&b.source_path, &root) {
+                Path::new(&b.source_path).is_file()
+            } else {
+                true
+            }
+        });
+        let removed = before - lib.len();
+        if removed > 0 {
+            report.removed = removed;
+            changed = true;
+        }
+        for f in &files {
+            let meta = match std::fs::metadata(f) {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            let mtime = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as i64)
+                .unwrap_or(0);
+            let size = meta.len();
+            let fname = f.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            let existing_idx = lib.iter().position(|b| same_path(&b.source_path, f));
+            if let Some(idx) = existing_idx {
+                if lib[idx].source_mtime == mtime && lib[idx].source_size == size {
+                    continue;
+                }
+                // 文件内容有更新：重新解析，保留进度 / 书签 / 笔记 / 收藏
+                match formats::import_book(f, &data_dir) {
+                    Ok(mut nb) => {
+                        let keep = lib[idx].clone();
+                        nb.id = keep.id.clone();
+                        nb.progress = keep.progress.clone();
+                        nb.bookmarks = keep.bookmarks.clone();
+                        nb.highlights = keep.highlights.clone();
+                        nb.favorite = keep.favorite;
+                        nb.finished = keep.finished;
+                        nb.category = keep.category.clone();
+                        nb.tags = keep.tags.clone();
+                        nb.reading = keep.reading.clone();
+                        nb.reading_initialized = keep.reading_initialized;
+                        nb.added_at = keep.added_at;
+                        nb.last_read_at = keep.last_read_at;
+                        nb.updated_at = now_ms();
+                        nb.source_path = f.to_string_lossy().to_string();
+                        nb.source_mtime = mtime;
+                        nb.source_size = size;
+                        lib[idx] = nb;
+                        if let Ok(mut cache) = st.content_cache.lock() {
+                            if cache.as_ref().map(|(cid, _)| cid == &keep.id).unwrap_or(false) {
+                                *cache = None;
+                            }
+                        }
+                        report.updated += 1;
+                        changed = true;
+                    }
+                    Err(e) => report.message = format!("{} 解析失败：{}", fname, e),
+                }
+            } else {
+                match formats::import_book(f, &data_dir) {
+                    Ok(mut nb) => {
+                        nb.source_path = f.to_string_lossy().to_string();
+                        nb.source_mtime = mtime;
+                        nb.source_size = size;
+                        lib.insert(0, nb);
+                        report.added += 1;
+                        changed = true;
+                    }
+                    Err(e) => report.message = format!("{} 解析失败：{}", fname, e),
+                }
+            }
+        }
+        if changed {
+            let _ = store::save_library(&data_dir, &lib);
+        }
+    }
+    if report.added + report.updated + report.removed == 0 {
+        if report.message.is_empty() {
+            report.message = "目录已是最新".into();
+        }
+    } else {
+        report.message = format!("新增 {} 本 · 更新 {} 本 · 移除 {} 本", report.added, report.updated, report.removed);
+    }
+    Ok(report)
+}
+
+/// 后台监听线程的巡检入口：没有配置目录时直接返回。
+pub fn novel_watch_tick(app: &AppHandle) -> Result<NovelSyncReport, String> {
+    let st = app.state::<AppState>();
+    let dir = st.settings.lock().unwrap().novel_dir.clone();
+    if dir.trim().is_empty() {
+        return Ok(NovelSyncReport::default());
+    }
+    let report = novel_scan_dir(app, &dir)?;
+    if report.added + report.updated + report.removed > 0 {
+        let _ = app.emit("novel-sync", &report);
+    }
+    Ok(report)
+}
+
+#[tauri::command]
+pub fn novel_dir_set(app: AppHandle, dir: Option<String>) -> Result<NovelSyncReport, String> {
+    let st = app.state::<AppState>();
+    let clean = dir.unwrap_or_default().trim().to_string();
+    if !clean.is_empty() {
+        let p = PathBuf::from(&clean);
+        if !p.exists() {
+            std::fs::create_dir_all(&p).map_err(|e| format!("无法访问目录：{e}"))?;
+        }
+        if !p.is_dir() {
+            return Err("请选择一个文件夹".into());
+        }
+    }
+    {
+        let mut s = st.settings.lock().unwrap();
+        s.novel_dir = clean.clone();
+        let snap = s.clone();
+        store::save_settings(&st.dir(), &snap)?;
+    }
+    if clean.is_empty() {
+        return Ok(NovelSyncReport::default());
+    }
+    let report = novel_scan_dir(&app, &clean)?;
+    let _ = app.emit("novel-sync", &report);
+    Ok(report)
+}
+
+#[tauri::command]
+pub fn novel_dir_scan(app: AppHandle) -> Result<NovelSyncReport, String> {
+    let st = app.state::<AppState>();
+    let dir = st.settings.lock().unwrap().novel_dir.clone();
+    if dir.trim().is_empty() {
+        return Ok(NovelSyncReport::default());
+    }
+    let report = novel_scan_dir(&app, &dir)?;
+    if report.added + report.updated + report.removed > 0 {
+        let _ = app.emit("novel-sync", &report);
+    }
+    Ok(report)
+}
+
+/* ------------------------- 系统壁纸自动取色 ------------------------- */
+
+#[tauri::command]
+pub fn wallpaper_color() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC, CLR_INVALID};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+        unsafe {
+            let hdc = GetDC(std::ptr::null_mut());
+            if hdc.is_null() {
+                return Err("无法读取桌面画面".into());
+            }
+            let w = GetSystemMetrics(SM_CXSCREEN).max(1);
+            let h = GetSystemMetrics(SM_CYSCREEN).max(1);
+            let cols = 32i32;
+            let rows = 18i32;
+            let mut rs = 0f64;
+            let mut gs = 0f64;
+            let mut bs = 0f64;
+            let mut n = 0f64;
+            for gy in 0..rows {
+                for gx in 0..cols {
+                    let x = (w * (2 * gx + 1)) / (2 * cols);
+                    let y = (h * (2 * gy + 1)) / (2 * rows);
+                    let c = GetPixel(hdc, x, y);
+                    if c != CLR_INVALID {
+                        rs += (c & 0xff) as f64;
+                        gs += ((c >> 8) & 0xff) as f64;
+                        bs += ((c >> 16) & 0xff) as f64;
+                        n += 1.0;
+                    }
+                }
+            }
+            ReleaseDC(std::ptr::null_mut(), hdc);
+            if n == 0.0 {
+                return Err("读取桌面颜色失败".into());
+            }
+            let (mut r, mut g, mut b) = (rs / n, gs / n, bs / n);
+            let avg = (r + g + b) / 3.0;
+            let boost = 1.12;
+            r = (avg + (r - avg) * boost).clamp(0.0, 255.0);
+            g = (avg + (g - avg) * boost).clamp(0.0, 255.0);
+            b = (avg + (b - avg) * boost).clamp(0.0, 255.0);
+            Ok(format!("#{:02x}{:02x}{:02x}", r.round() as u8, g.round() as u8, b.round() as u8))
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Err("当前平台暂不支持壁纸取色".into())
     }
 }

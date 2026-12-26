@@ -140,6 +140,8 @@ const doSaveProgress = async () => {
   book.updatedAt = Date.now();
   book.finished = pct >= 99.5;
   upsertBook(book);
+  // 立即通知书架刷新（退出阅读器后进度马上反映在书架卡片上）
+  bus.emit("library:refresh");
   try {
     await invoke("update_progress", {
       id: book.id,
@@ -150,6 +152,7 @@ const doSaveProgress = async () => {
   } catch (e) {
     /* ignore transient */
   }
+  bus.emit("library:refresh");
 };
 const saveProgressDebounced = debounce(doSaveProgress, 900);
 
@@ -643,6 +646,8 @@ export function leaveReader() {
 export function closeReader() {
   leaveReader();
   go("library");
+  // 兜底：后端进度写完后再刷新一次书架
+  setTimeout(() => bus.emit("library:refresh"), 180);
 }
 
 export function readerCommand(act) {
@@ -1363,14 +1368,30 @@ function onSelectionMouseUp(e) {
     const sel = window.getSelection();
     const body = document.getElementById("chapterBody");
     if (!sel || sel.isCollapsed || !body) return hideSelection();
-    const range = sel.getRangeAt(0);
+    let range = sel.getRangeAt(0);
     if (!body.contains(range.commonAncestorContainer)) return hideSelection();
-    const rawText = sel.toString().trim();
+    // v1.17-1227：选中文字时自动扩展到所在整段（跨段时覆盖首段开头到末段结尾）
+    try {
+      const blkSel = "p, blockquote, li, h2, h3, h4, h5, h6";
+      const sEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+      const eEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
+      const sb = sEl && sEl.closest(blkSel), eb = eEl && eEl.closest(blkSel);
+      if (sb && eb && body.contains(sb) && body.contains(eb) && !sb.classList.contains("ch-head") && !eb.classList.contains("ch-head")) {
+        const nr = document.createRange();
+        nr.setStart(sb, 0);
+        nr.setEnd(eb, eb.childNodes.length);
+        sel.removeAllRanges();
+        sel.addRange(nr);
+        range = nr;
+      }
+    } catch {}
+    const rawFull = sel.toString();
+    const rawText = rawFull.trim();
     if (!rawText) return hideSelection();
     const paragraphs = paragraphsFromRange(range, body);
     const text = paragraphs.length ? paragraphs.join("\n\n") : rawText;
     const start = textOffsetIn(body, range.startContainer, range.startOffset);
-    const end = start + rawText.length;
+    const end = start + rawFull.length;
     const rect = range.getBoundingClientRect();
     if (!rect || !rect.width) return;
     showSelection(rect, text);

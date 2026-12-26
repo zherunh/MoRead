@@ -58,7 +58,30 @@ MR.bridge = (function () {
 
   const api = {
     has,
-    version: "1.17",
+    version: "1.17-1227",
+    wallpaperColor: function () {
+      try { if (B && B.wallpaperColor) return String(B.wallpaperColor() || ""); } catch (e) {}
+      return "";
+    },
+    getNovelDir: function () {
+      try { if (B && B.getNovelDir) return String(B.getNovelDir() || ""); } catch (e) {}
+      return "";
+    },
+    pickNovelDir: function () {
+      try { if (B && B.pickNovelDir) { B.pickNovelDir(); return true; } } catch (e) {}
+      return false;
+    },
+    forgetNovelDir: function () {
+      try { if (B && B.forgetNovelDir) B.forgetNovelDir(); } catch (e) {}
+    },
+    listNovelFiles: function () {
+      try { if (B && B.listNovelFiles) return JSON.parse(B.listNovelFiles() || "[]"); } catch (e) {}
+      return [];
+    },
+    readNovelFile: function (docId) {
+      try { if (B && B.readNovelFile) { const b64 = B.readNovelFile(String(docId)); return b64 ? b64ToU8(b64) : null; } } catch (e) {}
+      return null;
+    },
 
     setSystemBars: function (statusColor, navColor, darkStatusIcons, darkNavIcons) {
       try {

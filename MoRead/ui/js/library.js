@@ -34,57 +34,6 @@ const FILTERS = [
   { id: "favorite", label: "收藏" },
 ];
 
-let rssFeeds = [];
-let rssFeedsLoaded = false;
-
-function hostOf(url = "") {
-  try {
-    return new URL(url).hostname.replace(/^www\./i, "");
-  } catch {
-    return "";
-  }
-}
-
-function newspaperList() {
-  if (state.filter !== "all") return [];
-  const q = state.query.trim().toLowerCase();
-  let list = rssFeeds.slice();
-  if (q) list = list.filter((f) => (f.title || "").toLowerCase().includes(q) || (f.url || "").toLowerCase().includes(q));
-  return list;
-}
-
-function newsCardMarkup(feed) {
-  const title = feed.title || hostOf(feed.url) || "未命名报纸";
-  const host = hostOf(feed.url);
-  const pal = coverPalette({ title, author: "RSS" });
-  const meta = feed.error ? "更新失败" : feed.lastFetched ? fmtRelative(feed.lastFetched) : "尚未更新";
-  return `<article class="book-card rss-paper-card" data-rss-feed="${escapeHtml(feed.id)}" title="${escapeHtml(feed.url || "")}">
-    <div class="book-cover">
-      <div class="gen-cover" style="--gc-1:${pal.c1};--gc-2:${pal.c2};--gc-3:${pal.c3};--gc-ink:${pal.ink}">
-        <div class="gc-kicker">RSS · 报纸</div>
-        <div class="gc-rule"></div>
-        <div class="gc-title">${escapeHtml(title)}</div>
-        <div class="gc-author">${escapeHtml(host || "订阅源")}</div>
-        <div class="gc-mark">墨悦报刊</div>
-      </div>
-      <span class="book-badge rss-badge">报纸</span>
-      <div class="card-resume">${icon("read")}<span>打开阅读</span></div>
-    </div>
-    <div class="book-info">
-      <h3 title="${escapeHtml(title)}">${escapeHtml(title)}</h3>
-      <p><span class="fmt">RSS</span><i class="dotsep"></i><span>${escapeHtml(meta)}</span></p>
-    </div>
-  </article>`;
-}
-
-bus.on("rss:changed", ({ feeds: list } = {}) => {
-  rssFeeds = Array.isArray(list) ? list : [];
-  rssFeedsLoaded = true;
-  if (state.view === "library" && state.source !== "btnd" && document.getElementById("bookGrid")) {
-    renderLibrary(document.getElementById("main"));
-  }
-});
-
 const SORTS = [
   ["recent", "最近阅读"],
   ["added", "添加时间"],
@@ -294,12 +243,11 @@ function paintList() {
   if (!wrap) return;
   const isBtnd = state.source === "btnd";
   const list = isBtnd ? btndFiltered() : filtered();
-  const news = isBtnd ? [] : newspaperList();
   const countEl = document.getElementById("libCount");
-  if (countEl) countEl.textContent = String(list.length + news.length).padStart(2, "0");
+  if (countEl) countEl.textContent = String(list.length).padStart(2, "0");
   const grid = document.getElementById("bookGrid");
   if (!grid) return;
-  if (!list.length && !news.length) {
+  if (!list.length) {
     grid.className = "book-grid";
     grid.innerHTML = isBtnd
       ? btndCache.loading
@@ -312,9 +260,9 @@ function paintList() {
     return;
   }
   grid.className = `book-grid ${state.layout === "list" ? "list" : ""}`;
-  grid.innerHTML =
-    list.map((b) => (isBtnd ? btndCard(b) : state.layout === "list" ? listCardMarkup(b) : cardMarkup(b))).join("") +
-    news.map(newsCardMarkup).join("");
+  grid.innerHTML = list
+    .map((b) => (isBtnd ? btndCard(b) : state.layout === "list" ? listCardMarkup(b) : cardMarkup(b)))
+    .join("");
 }
 
 function bookMenu(book, x, y) {
@@ -372,12 +320,19 @@ function bookMenu(book, x, y) {
       label: "书籍信息",
       icon: "info",
       onClick: () => {
+        const bs = (state.stats?.books || {})[book.id] || {};
+        const secs = Number(bs.seconds >= 0 ? bs.seconds : 0) || 0;
+        const hh = Math.floor(secs / 3600);
+        const mm = Math.floor((secs % 3600) / 60);
+        const readTime = secs <= 0 ? "尚未记录" : hh > 0 ? `${hh} 小时 ${mm} 分钟` : `${Math.max(1, mm)} 分钟`;
+        const chDone = Math.min(book.chapterCount || 0, (book.progress?.chapter || 0) + (pct > 0 ? 1 : 0));
         modal({
           title: book.title,
           body: `<div style="margin-top:14px;font-size:12px;line-height:2;color:var(--muted)">
             <div>作者 · ${escapeHtml(book.author || "佚名")}</div>
             <div>格式 · ${escapeHtml(book.format || "")}　${book.chapterCount} 章　${(book.wordCount / 10000).toFixed(1)} 万字</div>
-            <div>进度 · ${pct.toFixed(1)}%　${fmtRelative(book.lastReadAt)}</div>
+            <div>已读进度 · ${pct.toFixed(1)}%　已读 ${chDone} / ${book.chapterCount || 0} 章${book.progress?.chapterTitle ? `　当前：${escapeHtml(book.progress.chapterTitle)}` : ""}</div>
+            <div>阅读时长 · ${readTime}${bs.sessions ? `　共 ${bs.sessions} 次` : ""}　最近阅读 · ${fmtRelative(book.lastReadAt)}</div>
             <div>分类 · ${escapeHtml(book.category || "未分类")}　标签 · ${(book.tags || []).length ? book.tags.map((t) => `#${escapeHtml(t)}`).join(" ") : "无"}</div>
             <div style="word-break:break-all;font-family:var(--font-mono);font-size:10px;margin-top:8px">${escapeHtml(book.sourcePath || "")}</div>
           </div>`,
@@ -708,17 +663,6 @@ export function renderLibrary(container) {
   paintList();
   bindDocs(container);
   bindLibraryEvents(isBtnd);
-  if (!isBtnd && !rssFeedsLoaded) {
-    rssFeedsLoaded = true;
-    invoke("rss_feeds")
-      .then((list) => {
-        rssFeeds = Array.isArray(list) ? list : [];
-        if (state.view === "library" && state.source !== "btnd" && document.getElementById("bookGrid")) {
-          renderLibrary(container);
-        }
-      })
-      .catch(() => {});
-  }
 }
 
 function localToolbar() {
@@ -746,11 +690,6 @@ function bindLibraryEvents(isBtnd) {
   if (!grid) return;
 
   grid.addEventListener("click", (e) => {
-    const paper = e.target.closest("[data-rss-feed]");
-    if (paper) {
-      const feed = rssFeeds.find((f) => f.id === paper.dataset.rssFeed);
-      return go("rss", { feedId: paper.dataset.rssFeed, feedTitle: feed?.title || "" });
-    }
     const openBtn = e.target.closest("[data-open]");
     if (openBtn) {
       e.stopPropagation();

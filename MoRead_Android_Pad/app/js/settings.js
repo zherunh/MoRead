@@ -1,6 +1,6 @@
 window.MR = window.MR || {};
 
-/* 设置（我的）：外观、阅读偏好、字体、AI、RSS、分类、数据备份与关于 */
+/* 设置（我的）：外观、阅读偏好、字体、AI、分类、数据备份与关于 */
 MR.settings = (function () {
   const U = MR.util;
   const esc = U.esc;
@@ -19,11 +19,11 @@ MR.settings = (function () {
     { k: "serif", name: "思源宋体", desc: "内置 · 思源宋体 SemiBold，适合长篇阅读" },
     { k: "canger", name: "仓耳今楷", desc: "内置 · 仓耳今楷 04，楷书风带手写温度" },
     { k: "fzxbs", name: "方正小标宋", desc: "内置 · 方正小标宋，标题感强" },
-    { k: "sans", name: "MiSans", desc: "内置 · MiSans 界面字体，清晰现代" },
+    { k: "sans", name: "系统默认", desc: "跟随系统字体，不内置字体文件" },
   ];
   const PAGE_FONTS = [
     { k: "serif", name: "思源宋体" }, { k: "canger", name: "仓耳今楷" },
-    { k: "fzxbs", name: "方正小标宋" }, { k: "sans", name: "MiSans" },
+    { k: "fzxbs", name: "方正小标宋" }, { k: "sans", name: "系统默认" },
   ];
 
   /* ============================ 子页面栈 ============================ */
@@ -65,9 +65,8 @@ MR.settings = (function () {
     const modeName = (MODES.find((t) => t.k === s.mode) || MODES[0]).name;
     const ai = state().ai || {};
     const provName = ({ deepseek: "DeepSeek", openai: "OpenAI", moonshot: "Kimi", zhipu: "智谱", siliconflow: "硅基流动", ollama: "Ollama", custom: "自定义" }[ai.provider] || "未配置") + (ai.apiKey ? " · " + (ai.model || "") : "");
-    const feeds = (s.rssFeeds || []).length;
     const cats = allCategories();
-    let ver = "1.17";
+    let ver = "1.17-1227";
     try { ver = MR.bridge.version() || ver; } catch (e) {}
     const davSub = s.davUrl ? "已配置 · " + String(s.davUrl).replace(/^https?:\/\//i, "").replace(/\/+$/, "").slice(0, 26) : "坚果云 / Nextcloud 等 WebDAV 服务";
 
@@ -79,14 +78,14 @@ MR.settings = (function () {
       "</div>" +
 
       '<div class="set-group"><div class="set-group-title">' + MR.icon("palette") + '阅读与外观</div><div class="set-card">' +
-        setRow("palette", "外观主题", themeName + " · " + modeName, "sub-appear", "palette") +
+        setRow("palette", "外观主题", themeName + " · " + modeName + (s.uiAnim === false ? " · 动画关" : ""), "sub-appear", "palette") +
         setRow("type", "阅读偏好", "字号 " + s.fontSize + " · " + pageLabel(s.pageMode) + " · " + fontName(s.fontFamily), "sub-read", "type") +
-        setRow("font", "字体管理", "内置 " + FONTS.length + " 款 · 已导入 " + (state().fonts || []).length + " 款", "sub-fonts", "font") +
+        setRow("font", "字体管理", "系统默认 + 内置 " + (FONTS.length - 1) + " 款 · 已导入 " + (state().fonts || []).length + " 款", "sub-fonts", "font") +
+        setRow("folder", "小说存放目录", (MR.bridge.getNovelDir && MR.bridge.getNovelDir()) ? "已指定目录 · 自动监听新书同步到书架" : "指定 SD 卡 / 任意目录，新文件自动同步到书架", "sub-novel", "folder") +
       "</div></div>" +
 
       '<div class="set-group"><div class="set-group-title">' + MR.icon("sparkle") + '智能与内容</div><div class="set-card">' +
         setRow("sparkle", "AI 问答", ai.apiKey || ai.provider === "ollama" ? provName : "未配置 · 点击设置", "ai", "sparkle") +
-        setRow("rss", "RSS 报纸", feeds ? feeds + " 个订阅" : "订阅博客与网站", "rss", "rss") +
         setRow("tag", "分类管理", cats.length ? cats.length + " 个分类" : "为书籍建立分类", "sub-cats", "tag") +
       "</div></div>" +
 
@@ -99,7 +98,6 @@ MR.settings = (function () {
       "</div></div>" +
 
       '<div class="set-group"><div class="set-group-title">' + MR.icon("info") + '关于</div><div class="set-card">' +
-        setRow("quote", "功能说明", "从桌面端移植到手机端的取舍", "sub-about", "quote") +
         setRow("user", "关于墨悦", "v" + esc(ver) + " · 本地优先的电子书阅读器", "sub-about2", "info") +
       "</div></div>" +
       '<div style="text-align:center;font-size:11px;color:var(--faint);padding:8px 0 4px;letter-spacing:.08em">MOREAD · MADE FOR MOBILE</div>';
@@ -129,8 +127,8 @@ MR.settings = (function () {
     const act = row.dataset.set;
     MR.bridge.haptic();
     if (act === "ai") { MR.ai.open(); if (!isAiConfigured()) setTimeout(() => MR.ai.openConfig(), 420); return; }
-    if (act === "rss") { MR.rss.openManager(); return; }
     if (act === "sub-appear") { openAppearance(); return; }
+    if (act === "sub-novel") { openNovelDir(); return; }
     if (act === "sub-read") { openReading(); return; }
     if (act === "sub-fonts") { openFonts(); return; }
     if (act === "sub-cats") { openCategories(); return; }
@@ -156,6 +154,62 @@ MR.settings = (function () {
   }
 
   /* ============================ 外观 ============================ */
+  /* ============================ 小说存放目录 ============================ */
+  function openNovelDir() {
+    openSubpage("小说存放目录", (body) => {
+      let dir = "";
+      try { dir = MR.bridge.getNovelDir ? MR.bridge.getNovelDir() : ""; } catch (e) {}
+      let count = 0;
+      try { count = MR.bridge.listNovelFiles ? (MR.bridge.listNovelFiles() || []).length : 0; } catch (e) {}
+      body.innerHTML =
+        '<div class="sub-block"><h4>当前目录</h4>' +
+          '<div class="set-card" style="padding:12px 14px;font-size:13px;line-height:1.7;color:var(--ink-2);word-break:break-all">' +
+            (dir ? esc(decodeURIComponent(dir)) + '<br>检测到 ' + count + ' 个可导入文件' : "尚未指定目录") +
+          '</div>' +
+          '<div class="sub-note">可以选择 SD 卡或任意文档目录。指定后应用会持续监听该目录（含一级子目录），新增或内容变化的 EPUB / TXT / MD / FB2 / HTML / CBZ 文件会自动读取并同步到书架，无需手动导入；删除原文件不会删除书架里已导入的书籍。</div>' +
+          '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">' +
+            '<button class="btn primary" id="novelPick" type="button">选择目录</button>' +
+            '<button class="btn" id="novelScan" type="button">立即同步</button>' +
+            (dir ? '<button class="btn ghost" id="novelClear" type="button">清除目录</button>' : "") +
+          '</div>' +
+        '</div>';
+      const pick = body.querySelector("#novelPick");
+      if (pick) pick.addEventListener("click", () => {
+        if (MR.bridge.pickNovelDir) { MR.bridge.pickNovelDir(); MR.ui.toast("请在系统页面选择小说目录", "ok", 1600); }
+      });
+      const scan = body.querySelector("#novelScan");
+      if (scan) scan.addEventListener("click", async () => {
+        scan.disabled = true; scan.textContent = "同步中…";
+        try { const r = await MR.novelwatch.scan(true); MR.ui.toast("小说目录同步：" + r.msg, "ok", 1800); } catch (e) { MR.ui.toast("同步失败", "warn"); }
+        reRender(body);
+      });
+      const clr = body.querySelector("#novelClear");
+      if (clr) clr.addEventListener("click", () => { if (MR.bridge.forgetNovelDir) MR.bridge.forgetNovelDir(); reRender(body); });
+    });
+  }
+
+  function rgbText(hex) {
+    const h = MR.store.normalizeHex(hex);
+    if (!h) return "";
+    const n = parseInt(h.slice(1), 16);
+    return [255, 255, 255].map((m, i) => (n >> ((2 - i) * 8)) & 255).join(",");
+  }
+  function hexFromRgbText(v) {
+    const m = String(v || "").match(/(-?\d+)\s*[,，\s]\s*(-?\d+)\s*[,，\s]\s*(-?\d+)/);
+    if (!m) return "";
+    const c = [1, 2, 3].map((i) => Math.max(0, Math.min(255, Number(m[i]))));
+    return "#" + c.map((x) => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  function colorCodeInputs(prefix, value, placeholder) {
+    const hex = MR.store.normalizeHex(value) || "";
+    return '<div class="color-code-row" data-cprefix="' + prefix + '">' +
+      '<span class="color-dot" id="' + prefix + 'Dot" style="background:' + esc(hex || "transparent") + '"></span>' +
+      '<input class="input code-hex" id="' + prefix + 'Hex" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="7" placeholder="' + placeholder + '" value="' + esc(hex) + '">' +
+      '<input class="input code-rgb" id="' + prefix + 'Rgb" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="R,G,B" value="' + esc(rgbText(hex)) + '">' +
+      '<button class="btn sm primary" id="' + prefix + 'Apply" type="button">应用</button>' +
+    "</div>";
+  }
+
   function openAppearance() {
     openSubpage("外观主题", (body) => {
       const s = S();
@@ -170,38 +224,88 @@ MR.settings = (function () {
           '<div class="mode-row">' + MODES.map((m) => '<button class="mode-pill' + (s.mode === m.k ? " active" : "") + '" data-md="' + m.k + '">' + MR.icon(m.ic) + m.name + "</button>").join("") + "</div>" +
           '<div class="sub-note">夜间与护眼会同时作用于书架和阅读器；「夜护」为深色底 + 低对比灰字，适合关灯阅读。</div>' +
         "</div>" +
+        '<div class="sub-block"><h4>界面动画</h4>' +
+          '<div class="opt-row"><div><label style="display:block">轻柔过渡效果</label><span style="font-size:11.5px;color:var(--faint)">页面切换、导航标签、弹层与按压缩放的轻量动画</span></div><label class="switch"><input type="checkbox" id="uiAnimSw"' + (s.uiAnim !== false ? ' checked' : '') + '><i></i></label></div>' +
+          '<div class="sub-note">只使用位移与透明度合成，不用高开销动画；关闭后界面立即切换，最省电也最跟手。</div>' +
+        "</div>" +
         '<div class="sub-block"><h4>强调色</h4>' +
           '<div class="swatches">' +
             '<button class="swatch' + (!accent ? " active" : "") + '" data-ac="" style="background:' + (s.theme === "paper" ? "#5C4033" : s.theme === "minimal" ? "#1F6F5C" : "#6C79F0") + '" title="主题默认"></button>' +
             MR.store.ACCENTS.map((a) => '<button class="swatch' + (accent === a.color ? " active" : "") + '" data-ac="' + a.color + '" style="background:' + a.color + '" title="' + a.name + '"></button>').join("") +
-            '<label class="swatch custom" title="自定义颜色"><input type="color" id="acCustom" value="' + esc(accent || "#6C79F0") + '"></label>' +
           "</div>" +
+          '<div class="sub-note" style="margin-top:10px">输入 16 进制（如 #6C79F0）或 RGB（如 108,121,240）后点「应用」。</div>' +
+          colorCodeInputs("ac", accent && /^#[0-9a-f]{6}$/i.test(accent) ? accent : "", "#6C79F0") +
         "</div>" +
-        '<div class="sub-block"><h4>自定义底色</h4>' +
-          '<div class="swatches">' +
+        '<div class="sub-block"><h4>自定义背景色</h4>' +
+          '<div class="swatches" style="margin-bottom:10px">' +
             '<button class="swatch' + (!s.bgColor ? " active" : "") + '" data-bg="" style="background:var(--surface);display:grid;place-items:center;font-size:10px;color:var(--faint)">默认</button>' +
-            '<label class="swatch custom" title="选择底色"><input type="color" id="bgCustom" value="' + esc(s.bgColor || "#E7EAF0") + '"></label>' +
-            (s.bgColor ? '<span style="font-size:12px;color:var(--faint);align-self:center">当前 ' + esc(s.bgColor) + "</span>" : "") +
+            '<button class="swatch" id="bgWallpaper" title="从系统壁纸自动取色" style="width:auto;padding:0 12px;border-radius:999px;font-size:12px;color:var(--ink-2);display:flex;align-items:center;gap:6px">' + MR.icon("image") + '从壁纸取色</button>' +
           "</div>" +
-          '<div class="sub-note">底色会在浅色模式下覆盖书架背景；阅读器底色可在阅读样式 → 外观中单独调整。</div>' +
+          colorCodeInputs("bg", s.bgColor || "", "#E7EAF0") +
+          '<div class="sub-note">填写 16 进制或 RGB 后点「应用」：会以此颜色为基底推导整套页面、卡片、输入框与文字配色，而不是覆盖一层蒙版。</div>' +
+          '<div class="sub-note">「从壁纸取色」会读取系统壁纸主色，生成一套配套的背景色与强调色并同时替换。</div>' +
         "</div>";
+      const animSw = body.querySelector("#uiAnimSw");
+      if (animSw) animSw.addEventListener("change", () => {
+        S().uiAnim = !!animSw.checked;
+        MR.store.saveSettings();
+        MR.store.applyAppearance();
+        MR.ui.toast(S().uiAnim ? "已开启界面动画" : "已关闭界面动画", "ok", 1400);
+      });
+      const syncDots = () => {
+        const ad = body.querySelector("#acDot"), bd = body.querySelector("#bgDot");
+        if (ad) ad.style.background = MR.store.normalizeHex(S().accent) || "transparent";
+        if (bd) bd.style.background = MR.store.normalizeHex(S().bgColor) || "transparent";
+      };
+      const applyCode = (prefix) => {
+        const hexIn = body.querySelector("#" + prefix + "Hex");
+        const rgbIn = body.querySelector("#" + prefix + "Rgb");
+        let hex = MR.store.normalizeHex(hexIn ? hexIn.value : "");
+        if (!hex) hex = hexFromRgbText(rgbIn ? rgbIn.value : "");
+        if (!hex) { MR.ui.toast("请输入有效的 16 进制（#RRGGBB）或 RGB（r,g,b）", "warn", 2000); return; }
+        if (prefix === "ac") S().accent = hex; else S().bgColor = hex;
+        MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body);
+        MR.ui.toast("已应用 " + hex, "ok", 1200);
+      };
       body.onclick = (e) => {
         const th = e.target.closest("[data-th]");
-        if (th) { S().theme = th.dataset.th; MR.store.saveSettings(); MR.store.applyAppearance(); body.parentNode.rerender && 0; reRender(body); return; }
+        if (th) { S().theme = th.dataset.th; MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body); return; }
         const md = e.target.closest("[data-md]");
         if (md) { S().mode = md.dataset.md; MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body); return; }
         const ac = e.target.closest("[data-ac]");
         if (ac) { S().accent = ac.dataset.ac; MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body); return; }
         const bg = e.target.closest("[data-bg]");
         if (bg) { S().bgColor = ""; MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body); return; }
+        if (e.target.closest("#acApply")) { applyCode("ac"); return; }
+        if (e.target.closest("#bgApply")) { applyCode("bg"); return; }
       };
       body.oninput = (e) => {
-        if (e.target.id === "acCustom") { S().accent = e.target.value; MR.store.saveSettings(); MR.store.applyAppearance(); }
-        else if (e.target.id === "bgCustom") { S().bgColor = e.target.value; MR.store.saveSettings(); MR.store.applyAppearance(); }
+        const id = e.target.id;
+        if (id === "acHex" || id === "acRgb") {
+          const rgbIn = body.querySelector("#acRgb");
+          if (rgbIn) rgbIn.value = rgbText(e.target.value);
+          syncDots();
+        } else if (id === "bgHex" || id === "bgRgb") {
+          const rgbIn = body.querySelector("#bgRgb");
+          if (rgbIn) rgbIn.value = rgbText(e.target.value);
+          syncDots();
+        }
       };
       body.onchange = (e) => {
-        if (e.target.id === "acCustom" || e.target.id === "bgCustom") reRender(body);
+        if (e.target.id === "acRgb") { const h = hexFromRgbText(e.target.value); if (h) body.querySelector("#acHex").value = h; syncDots(); }
+        else if (e.target.id === "bgRgb") { const h = hexFromRgbText(e.target.value); if (h) body.querySelector("#bgHex").value = h; syncDots(); }
       };
+      const wallBtn = body.querySelector("#bgWallpaper");
+      if (wallBtn) wallBtn.addEventListener("click", () => {
+        const hex = MR.bridge.wallpaperColor ? MR.bridge.wallpaperColor() : "";
+        if (!hex || !/^#[0-9a-f]{6}$/i.test(hex)) { MR.ui.toast("无法读取系统壁纸颜色", "warn"); return; }
+        const theme = MR.store.themeFromSeed(hex);
+        S().bgColor = theme.bgColor;
+        S().accent = theme.accent;
+        if (S().mode === "night" || S().mode === "nighteye") S().mode = "day";
+        MR.store.saveSettings(); MR.store.applyAppearance(); reRender(body);
+        MR.ui.toast("已从壁纸生成主题：" + theme.accent + " · " + theme.bgColor, "ok", 1800);
+      });
     });
   }
   function reRender(body) {
@@ -212,6 +316,22 @@ MR.settings = (function () {
   }
 
   /* ============================ 阅读偏好 ============================ */
+  /* 阅读排版设置：同时写入全局设置与每本书的 reading，确保设置页修改对所有书立即生效（阅读器内单独样式仍可覆盖） */
+  function applyReadingEverywhere(patch) {
+    const s = S();
+    Object.keys(patch).forEach((k) => { s[k] = patch[k]; });
+    const lib = state().library || [];
+    for (let i = 0; i < lib.length; i++) {
+      const b = lib[i];
+      if (b && b.reading) {
+        Object.assign(b.reading, patch);
+        delete b.reading.columns;
+        try { MR.store.persistBookDebounced(b); } catch (e) {}
+      }
+    }
+    MR.store.saveSettings();
+  }
+
   function openReading() {
     openSubpage("阅读偏好", (body) => {
       const s = S();
@@ -233,6 +353,14 @@ MR.settings = (function () {
           '<div style="font-size:12.5px;color:var(--faint);margin:8px 0 4px">自动翻页</div>' +
           '<div class="opt-grid">' + [0, 10, 15, 20, 30, 60].map((n) => '<button class="opt-pill' + (Number(s.autoTurnSec) === n ? " active" : "") + '" data-rauto="' + n + '">' + (n ? n + " 秒" : "关闭") + "</button>").join("") + "</div>" +
         "</div></div>" +
+        '<div class="sub-block"><h4>翻页区域</h4><div class="set-card" style="padding:10px 15px 12px">' +
+          '<div class="opt-grid" style="gap:8px">' +
+            '<button class="opt-pill' + ((s.tapZone || "lr") === "lr" ? " active" : "") + '" data-rtap="lr">右侧下一页 · 左侧上一页</button>' +
+            '<button class="opt-pill' + (s.tapZone === "both" ? " active" : "") + '" data-rtap="both">两侧翻页（左右都翻下一页）</button>' +
+            '<button class="opt-pill' + (s.tapZone === "ud" ? " active" : "") + '" data-rtap="ud">滚动时上下点击翻章</button>' +
+          "</div>" +
+          '<div class="sub-note" style="margin:10px 0 0">「两侧翻页」：点击屏幕左右两侧都翻到下一页，适合单手操作；「滚动时上下点击翻章」：在上下滚动 / 奏折模式下，点屏幕上方 1/4 跳上一章、下方 1/4 跳下一章，中间区域呼出菜单。</div>' +
+        "</div></div>" +
         '<div class="sub-block"><h4>简繁转换（只影响显示，不修改原书）</h4><div class="set-card" style="padding:10px 15px 12px">' +
           '<div class="opt-grid">' +
             '<button class="opt-pill' + ((s.convert || "none") === "none" ? " active" : "") + '" data-rconv="none">原文</button>' +
@@ -249,32 +377,32 @@ MR.settings = (function () {
         const st = e.target.closest("[data-rstep]");
         if (st) {
           const f = st.dataset.rf, d = Number(st.dataset.rstep);
-          if (f === "fontSize") S().fontSize = Math.min(34, Math.max(13, (Number(S().fontSize) || 19) + d));
-          else if (f === "margin") S().margin = Math.min(44, Math.max(8, (Number(S().margin) || 22) + d));
+          if (f === "fontSize") applyReadingEverywhere({ fontSize: Math.min(34, Math.max(13, (Number(S().fontSize) || 19) + d)) });
+          else if (f === "margin") applyReadingEverywhere({ margin: Math.min(44, Math.max(8, (Number(S().margin) || 22) + d)) });
           const el = body.querySelector("#" + ({ fontSize: "rfFs", margin: "rfMg" }[f]));
           if (el) el.textContent = S()[f] + "px";
-          MR.store.saveSettings();
           return;
         }
         const pm = e.target.closest("[data-rpm]");
-        if (pm) { S().pageMode = pm.dataset.rpm; MR.store.saveSettings(); reRender(body); return; }
+        if (pm) { applyReadingEverywhere({ pageMode: pm.dataset.rpm }); reRender(body); return; }
         const cv = e.target.closest("[data-rconv]");
-        if (cv) { S().convert = cv.dataset.rconv; MR.store.saveSettings(); reRender(body); return; }
+        if (cv) { applyReadingEverywhere({ convert: cv.dataset.rconv }); reRender(body); return; }
         const au = e.target.closest("[data-rauto]");
-        if (au) { S().autoTurnSec = Number(au.dataset.rauto); MR.store.saveSettings(); reRender(body); return; }
+        if (au) { applyReadingEverywhere({ autoTurnSec: Number(au.dataset.rauto) }); reRender(body); return; }
+        const tz = e.target.closest("[data-rtap]");
+        if (tz) { S().tapZone = tz.dataset.rtap; MR.store.saveSettings(); reRender(body); MR.ui.toast("翻页区域已更新", "ok", 1200); return; }
       };
       body.oninput = (e) => {
         const r = e.target.closest("[data-rr]");
         if (r) {
           const f = r.dataset.rr, v = Number(r.value);
-          S()[f] = v;
+          applyReadingEverywhere((function () { const o = {}; o[f] = v; return o; })());
           const lab = body.querySelector("#" + ({ lineHeight: "rfLh", letterSpacing: "rfLs", paragraphSpacing: "rfPs" }[f]));
           if (lab) lab.textContent = f === "paragraphSpacing" ? v.toFixed(1) : v.toFixed(2);
-          MR.store.saveSettings();
         }
       };
       body.onchange = (e) => {
-        if (e.target.id === "rfJustify") { S().justify = e.target.checked; MR.store.saveSettings(); }
+        if (e.target.id === "rfJustify") { applyReadingEverywhere({ justify: e.target.checked }); }
         else if (e.target.id === "rfStats") { S().statsEnabled = e.target.checked; MR.store.saveSettings(); }
         else if (e.target.id === "rfEndCard") { S().showEndCard = e.target.checked; MR.store.saveSettings(); }
       };
@@ -308,7 +436,7 @@ MR.settings = (function () {
         '<div class="sub-note">导入的字体文件较大时会占用一定存储空间；若字体无法加载，会自动回退到思源宋体。</div>';
       body.onclick = async (e) => {
         const pick = e.target.closest("[data-pick]");
-        if (pick) { S().fontFamily = pick.dataset.pick; MR.store.saveSettings(); reRender(body); MR.ui.toast("正文字体已切换", "ok", 1200); return; }
+        if (pick) { applyReadingEverywhere({ fontFamily: pick.dataset.pick }); reRender(body); MR.ui.toast("正文字体已切换", "ok", 1200); return; }
         const del = e.target.closest("[data-fdel]");
         if (del) deleteFont(del.dataset.fdel, body);
         if (e.target.closest("#setFontImport")) importFont(body);
@@ -345,7 +473,7 @@ MR.settings = (function () {
       const all = await MR.db.getAll("fonts");
       for (const f of all || []) { if (f.name === name) await MR.db.del("fonts", f.id); }
     } catch (e) {}
-    if (state().settings.fontFamily === "custom:" + name) { state().settings.fontFamily = "serif"; MR.store.saveSettings(); }
+    if (state().settings.fontFamily === "custom:" + name) { applyReadingEverywhere({ fontFamily: "serif" }); }
     if (body) reRender(body);
     MR.ui.toast("已移除字体");
   }
@@ -412,7 +540,7 @@ MR.settings = (function () {
     try {
       const s = S();
       const data = {
-        app: "MoRead", platform: "android", version: "1.17", exportedAt: new Date().toISOString(),
+        app: "MoRead", platform: "android", version: "1.17-1227", exportedAt: new Date().toISOString(),
         settings: s, ai: state().ai, stats: state().stats,
         books: state().library.map((b) => { const c = Object.assign({}, b); delete c.__saveTimer; return c; }),
         chat: (function () { try { return JSON.parse(localStorage.getItem("moread.chat.v1") || "[]"); } catch (e) { return []; } })(),
@@ -474,33 +602,25 @@ MR.settings = (function () {
 
   /* ============================ 关于 ============================ */
   function openAbout() {
-    let ver = "1.17";
-    try { ver = MR.bridge.version() || ver; } catch (e) {}
+    let ver = "1.17-1227";
+    try { if (typeof MR.bridge.version === "function") ver = MR.bridge.version() || ver; else if (MR.bridge.version) ver = MR.bridge.version; } catch (e) {}
     openSubpage("关于墨悦", (body) => {
       body.innerHTML =
-        '<div class="profile-card" style="flex-direction:column;text-align:center;gap:10px;padding:24px 16px">' +
+        '<div class="profile-card" style="flex-direction:column;text-align:center;gap:10px;padding:26px 16px">' +
           '<div class="profile-logo" style="width:72px;height:72px;border-radius:24px"><img src="./assets/logo.png" alt="" style="width:46px;height:46px"></div>' +
-          '<div><b style="font-family:var(--font-display);font-size:24px;letter-spacing:.12em">墨悦 MoRead</b><span style="display:block;margin-top:4px">v' + esc(ver) + ' · Android Pad 定制版 · 本地优先</span></div>' +
-          '<div style="font-size:12.5px;line-height:1.8;color:var(--ink-2);max-width:340px">Pad 定制版：保留手机版「墨悦」的 UI 架构，并针对平板大屏与横竖屏切换做了自适应。全部书籍与笔记只保存在你的设备里，不需要账号，也不需要联网（AI 问答、RSS 与 WebDAV 同步除外）。</div>' +
+          '<div><b style="font-family:var(--font-display);font-size:24px;letter-spacing:.12em">墨悦 MoRead</b>' +
+          '<span style="display:block;margin-top:6px;font-size:12.5px;letter-spacing:.06em">v' + esc(ver) + ' · Android Pad</span></div>' +
+          '<div style="font-size:13px;line-height:1.8;color:var(--ink-2);max-width:280px">本地优先的电子书阅读器。书籍、进度与笔记只保存在本机。</div>' +
         "</div>" +
-        '<div class="set-group"><div class="set-group-title">' + MR.icon("check") + '保留并重做的能力</div><div class="set-card" style="padding:14px 16px;font-size:13px;line-height:1.9;color:var(--ink-2)">' +
-          "书架与导入（EPUB / TXT / Markdown / FB2 / HTML / CBZ 漫画）<br>" +
-          "阅读器：左右翻页、上下滚动与奏折模式、三套主题 × 四种显示模式、亮度与蓝光、自动翻页、简繁转换<br>" +
-          "内置字体：思源宋体 SemiBold、仓耳今楷、方正小标宋、MiSans（另支持导入字体文件）<br>" +
-          "目录 / 进度 / 全书搜索 / 书签 / 划线五色 / 笔记 / 选词菜单 / 文末阅读卡片与分享<br>" +
-          "笔记聚合、摘录整理（Markdown / 纯文本 / JSON / 分享）、阅读统计（连续天数、30 天、时段热力、书籍分布）<br>" +
-          "RSS 报纸、AI 问答（OpenAI 兼容）、WebDAV 同步（上传备份 / 从云端恢复 / 双向合并）、自定义分类、备份导出与恢复<br>" +
-          "Pad 专属：横屏 / 竖屏双适配（内容居中限宽、书架多列栅格、翻页版心居中）；设置以应用内页面呈现，不开悬浮小窗；Pad 版 APK 同样可安装在手机上" +
-        "</div></div>" +
-        '<div class="set-group"><div class="set-group-title">' + MR.icon("info") + '移除的功能</div><div class="set-card" style="padding:14px 16px;font-size:13px;line-height:1.9;color:var(--ink-2)">' +
-          "Pad 版移除了以下功能：<br>" +
-          "番茄书库、阅读小窗、老板键、系统托盘、窗口置顶、拖拽导入、DPI 缩放、竖排排版（保留奏折模式）、PDF 解析、数据目录迁移（可迁移书籍目录）、系统字体枚举、锁屏密码。<br>" +
-          "原本由 Rust 后端完成的解析、存储与网络请求，改为在 Android WebView 中用原生 JavaScript 重新实现；AI、RSS 与 WebDAV 的网络请求经由应用内置的本地桥接发起，以绕开浏览器跨域限制。"
-        "</div></div>" +
-        '<div class="sub-note" style="text-align:center">感谢使用墨悦。愿你在这里读到的每一页，都算数。</div>';
+        '<div class="set-card" style="padding:4px 15px">' +
+          '<div class="opt-row"><span>版本</span><span style="font-size:12.5px;color:var(--ink-2)">' + esc(ver) + ' · Windows / Android / Web</span></div>' +
+          '<div class="opt-row"><span>开源协议</span><span style="font-size:12.5px;color:var(--ink-2)">Apache-2.0 License</span></div>' +
+          '<div class="opt-row"><span>项目地址</span><span style="font-size:12.5px;color:var(--ink-2)">github.com/zherunh/MoRead</span></div>' +
+          '<div class="opt-row" style="border-bottom:none"><span>作者</span><span style="font-size:12.5px;color:var(--ink-2)">Forye</span></div>' +
+        "</div>" +
+        '<div class="sub-note" style="text-align:center">愿你在这里读到的每一页，都算数。</div>';
     });
   }
-
   MR.settings = { render, openSubpage, back, isOpen, closeAll };
   return MR.settings;
 })();

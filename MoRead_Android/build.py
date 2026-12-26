@@ -36,7 +36,7 @@ DIST = ROOT / "dist"
 
 PKG = "com.moread.android"
 APP_NAME = "墨悦"
-VERSION_NAME = "1.17"
+VERSION_NAME = "1.17-1227"
 VERSION_CODE = 3
 APK_NAME = f"MoRead_Android_{VERSION_NAME}.apk"
 KEYSTORE = ANDROID / "moread-release.keystore"

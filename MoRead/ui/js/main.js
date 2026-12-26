@@ -16,7 +16,6 @@ import {
   readerKey,
 } from "./reader.js";
 import { renderStats } from "./stats.js";
-import { renderRss } from "./rss.js";
 import {
   applyAppearance,
   DEFAULTS,
@@ -39,7 +38,10 @@ const NAV = [
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const APP_VERSION = "1.17";
+let APP_VERSION = "1.17-1227";
+const VERSION_BIG = "1.17";
+const VERSION_CODE = "1227";
+let VERSION_READY = false;
 
 /** 设置页改为独立窗口（类似阅读小窗），不再在主窗口内弹层。 */
 function openSettingsWindow(tab = "") {
@@ -60,7 +62,7 @@ function railHtml() {
   <button class="rail-ghost rail-settings" data-act="settings" title="设置">${iconSvg("gear")}<span class="rail-label">设置</span></button>
   <div class="rail-divider"></div>
   <div class="rail-foot">
-    <span class="rail-ver">v${APP_VERSION}</span>
+    <span class="rail-ver" title="版本 ${APP_VERSION}">v${VERSION_BIG}<small class="rail-ver-code">-${VERSION_CODE}</small></span>
     <button class="rail-toggle" data-act="rail" title="${s.sidebarCollapsed ? "展开侧栏" : "收起侧栏"}">${iconSvg(s.sidebarCollapsed ? "right" : "left")}</button>
   </div>`;
 }
@@ -118,9 +120,6 @@ function renderView(view, detail = {}) {
   } else if (view === "ai") {
     renderAi(main);
     setTitleMeta("AI 问答");
-  } else if (view === "rss") {
-    renderRss(main, detail);
-    setTitleMeta(detail?.feedTitle || "报纸阅读");
   }
   applyNav(view);
   main.scrollTop = 0;
@@ -268,6 +267,17 @@ function bindShell() {
     refreshBtndShelf(true);
   });
 
+  // 自定义小说目录有新增 / 更新 / 移除时：刷新书架并提示
+  listen("novel-sync", async (e) => {
+    const r = e?.payload || {};
+    try {
+      await reloadState();
+    } catch {}
+    if (state.view === "library") renderLibrary(document.getElementById("main"));
+    const msg = r.message || `目录同步：新增 ${r.added || 0} 本`;
+    toast(`小说目录同步：${msg}`, "ok", 3200);
+  });
+
   document.addEventListener("contextmenu", (e) => {
     if (document.getElementById("reader") && state.view === "reader") {
       e.preventDefault();
@@ -336,9 +346,12 @@ async function reloadState(data = null) {
   state.stats = d.stats || { days: {}, slots: {} };
   state.fonts = d.fonts || [];
   state.systemFonts = d.systemFonts || [];
-  state.version = APP_VERSION;
+  state.version = d.version || APP_VERSION;
+  if (d.version) APP_VERSION = d.version;
   state.dataDir = d.dataDir || "";
   applyAppearance();
+  const bootSub = document.querySelector(".boot-sub");
+  if (bootSub) bootSub.textContent = `版本 ${APP_VERSION}`;
   return d;
 }
 
@@ -356,6 +369,8 @@ function bindSettingsBridge() {
 
 /** 独立设置窗口：只渲染设置页，隐藏主窗口骨架，标题栏只保留最小化与关闭。 */
 async function setupSettingsWindow() {
+  // 独立设置窗口不会走 bindShell()，必须自行挂载 SVG 图标精灵，否则设置页图标全部空白
+  mountSprite();
   document.body.classList.add("settings-win");
   document.title = "墨悦 · 设置";
   const app = document.getElementById("app");

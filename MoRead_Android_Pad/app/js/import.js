@@ -142,19 +142,85 @@ MR.importer = (function () {
       } catch (e) {}
     }
 
-    // 封面
+    // 封面（v1.17-1227：支持 EPUB2 meta name=cover、EPUB3 cover-image、guide 封面引用、封面页 HTML（含 SVG 包图）与按文件名兜底）
     const images = {};
     let imgSeq = 0;
     let cover = null;
-    if (coverId && manifest[coverId] && zip.has(manifest[coverId].full)) {
-      const ent = manifest[coverId].full;
-      const data = zip.get(ent);
-      if (data && data.length) cover = { type: mimeOf(ent), data };
-    } else {
-      const c = Object.values(manifest).find((m) => /^image\//.test(m.type) && /cover|封面/i.test(m.href + " " + m.id));
-      if (c && zip.has(c.full)) {
-        const data = zip.get(c.full);
-        if (data && data.length && data.length < 3 * 1024 * 1024) cover = { type: mimeOf(c.full), data };
+    const normZipPath = (p) => {
+      let x = String(p || "").replace(/\\/g, "/").replace(/^\.?\//, "").replace(/^\/+/, "");
+      try { x = decodeURIComponent(x); } catch (e) {}
+      return x;
+    };
+    const findZipEntry = (p) => {
+      const raw = String(p || "");
+      const cands = [normZipPath(raw), normZipPath(raw.split(/[?#]/)[0])];
+      for (const c of cands) { if (c && zip.has(c)) return c; }
+      const lows = cands.filter(Boolean).map((c) => c.toLowerCase());
+      const names = zip.names || [];
+      for (const n of names) { if (lows.includes(normZipPath(n).toLowerCase())) return n; }
+      return null;
+    };
+    const tryCover = (fullPath) => {
+      if (!fullPath || cover) return;
+      const p = findZipEntry(fullPath);
+      if (!p) return;
+      if (!/\.(jpe?g|png|webp|gif|bmp)$/i.test(p)) return;
+      const data = zip.get(p);
+      if (data && data.length && data.length < 6 * 1024 * 1024) cover = { type: mimeOf(p), data };
+    };
+    const resolveInZip = (href, baseDir) => {
+      const cand = resolvePath(baseDir, href);
+      return findZipEntry(cand) || cand;
+    };
+    const coverFromPage = (pagePath) => {
+      const pp = findZipEntry(pagePath);
+      if (!pp) return;
+      const html = T.decodeBuffer(zip.get(pp));
+      const pd = new DOMParser().parseFromString(html, "text/html");
+      const im = pd.querySelector("img[src], image");
+      let src = "";
+      if (im) {
+        src = im.getAttribute("src") || im.getAttribute("xlink:href") || im.getAttributeNS("http://www.w3.org/1999/xlink", "href") || im.getAttribute("href") || "";
+      }
+      if (!src) {
+        const om = html.match(/(?:src|href)\s*=\s*["']([^"']+\.(?:jpe?g|png|webp|gif|bmp))["']/i);
+        if (om) src = om[1];
+      }
+      if (src) tryCover(resolveInZip(src, dirOf(pp)));
+    };
+    const entry = coverId && manifest[coverId];
+    if (entry) {
+      if (/^image\//.test(entry.type) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(entry.full)) {
+        tryCover(entry.full);
+      } else {
+        try { coverFromPage(resolveInZip(entry.href, opfDir)); } catch (e) {}
+      }
+    }
+    if (!cover) {
+      // guide / reference type="cover"（EPUB2 常见）
+      try {
+        const refsG = Array.from(doc.getElementsByTagName("reference"));
+        for (const rf of refsG) {
+          if (/cover|封面/i.test(rf.getAttribute("type") || "") && rf.getAttribute("href")) {
+            const hp = resolvePath(opfDir, rf.getAttribute("href"));
+            if (/\.(jpe?g|png|webp|gif|bmp)$/i.test(hp)) tryCover(hp); else coverFromPage(hp);
+            if (cover) break;
+          }
+        }
+      } catch (e) {}
+    }
+    if (!cover) {
+      const byName = Object.values(manifest).find((m) => (/^image\//.test(m.type) || /\.(jpe?g|png|webp|gif|bmp)$/i.test(m.full)) && /cover|封面/i.test(m.href + " " + m.id));
+      if (byName) tryCover(byName.full);
+    }
+    if (!cover) {
+      // 兜底：zip 里文件名带 cover / 封面的图片，或第一张体积适中的图片
+      const imgNames = zip.names.filter((n) => /\.(jpe?g|png|webp|gif|bmp)$/i.test(n) && !/^OEBPS\/?$/.test(n));
+      const named = imgNames.find((n) => /(^|\/)(cover|封面)[^/]*\.(jpe?g|png|webp|gif|bmp)$/i.test(n));
+      if (named) tryCover(named);
+      if (!cover) {
+        const first = imgNames.find((n) => !/nav|toc|logo|icon/i.test(n));
+        if (first) tryCover(first);
       }
     }
 
@@ -174,13 +240,36 @@ MR.importer = (function () {
       const body = hdoc.body;
       if (!body) return;
       const chapterDir = dirOf(item.full);
+      // EPUB 常用 <svg><image xlink:href="..."/></svg> 包一张图：先转成 <img>，再统一走图片解析
+      body.querySelectorAll("svg").forEach((svg) => {
+        try {
+          const im = svg.querySelector("image");
+          const href = im && (im.getAttribute("xlink:href") || im.getAttributeNS("http://www.w3.org/1999/xlink", "href") || im.getAttribute("href") || im.getAttribute("src"));
+          if (href) {
+            const ni = hdoc.createElement("img");
+            ni.setAttribute("src", href);
+            svg.parentNode.replaceChild(ni, svg);
+          }
+        } catch (e) {}
+      });
       T.sanitizeInto(hdoc, body, {
         imageResolver: (src) => {
-          if (!src || /^data:image\//i.test(src)) return null;
-          const p = resolvePath(chapterDir, src);
-          if (!zip.has(p)) return null;
+          if (!src) return null;
+          if (/^data:image\//i.test(src)) return src;
+          const p0 = resolvePath(chapterDir, src);
+          const p = findZipEntry(p0);
+          if (!p || !/\.(jpe?g|png|webp|gif|bmp|svg)$/i.test(p)) return null;
           const data = zip.get(p);
-          if (!data || !data.length || data.length > 4 * 1024 * 1024) return null;
+          if (!data || !data.length || data.length > 6 * 1024 * 1024) return null;
+          if (/\.svg$/i.test(p)) {
+            try {
+              const txt = T.decodeBuffer(data);
+              const b64 = btoa(unescape(encodeURIComponent(txt)));
+              const key = "img" + (++imgSeq);
+              images[key] = { type: "image/svg+xml", data: new TextEncoder().encode(txt) };
+              return "mrimg:" + key;
+            } catch (e) { return null; }
+          }
           const key = "img" + (++imgSeq);
           images[key] = { type: mimeOf(p), data };
           return "mrimg:" + key;

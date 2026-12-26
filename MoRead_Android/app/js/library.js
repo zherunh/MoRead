@@ -1,6 +1,5 @@
 window.MR = window.MR || {};
 
-/* 书架：搜索、继续阅读、RSS 报纸横条、筛选、排序、网格/列表、封面卡片、导入、长按操作 */
 MR.library = (function () {
   const U = MR.util;
   const esc = U.esc;
@@ -85,13 +84,13 @@ MR.library = (function () {
     const cont = continueBook();
 
     let html = "";
-    // 搜索行
+    // 搜索行（导入按钮保留在搜索框右侧）
     html += '<div class="lib-search-row">' +
       '<div class="search-box">' + MR.icon("search") +
         '<input id="libSearch" type="search" placeholder="搜索书名、作者、分类" value="' + esc(ui.query) + '" autocomplete="off">' +
         (ui.query ? '<button class="clear" id="libSearchClear" aria-label="清空">' + MR.icon("close") + "</button>" : "") +
       "</div>" +
-      '<button class="icon-btn" id="libRssBtn" aria-label="RSS 报纸">' + MR.icon("rss") + "</button>" +
+      '<button class="lib-upload-btn" id="libUpload" type="button" aria-label="导入书籍" title="导入书籍">' + MR.icon("upload") + "</button>" +
     "</div>";
 
     // 继续阅读
@@ -113,33 +112,8 @@ MR.library = (function () {
       "</div>";
     }
 
-    // RSS 报纸
-    const feeds = s.settings.rssFeeds || [];
-    if (feeds.length) {
-      html += '<div class="lib-section-head"><h3>' + MR.icon("rss") + "我的报纸</h3>" +
-        '<button class="btn sm ghost" id="libRssManage">管理</button></div>' +
-        '<div class="rss-strip" id="libRssStrip">' + feeds.map((f) => {
-          let unread = 0;
-          try { unread = MR.rss ? MR.rss.unreadCount(f.id) : 0; } catch (e) {}
-          return '<button class="rss-card" data-feed="' + esc(f.id) + '">' +
-            '<span class="rss-badge">' + MR.icon("rss") + "</span>" +
-            "<b>" + esc(f.title || "未命名订阅") + "</b>" +
-            "<small>" + esc((MR.rss && MR.rss.statusText(f.id)) || "点击查看最新文章") + "</small>" +
-            (unread > 0 ? '<span class="rss-dot">' + (unread > 99 ? "99+" : unread) + "</span>" : "") +
-          "</button>";
-        }).join("") + "</div>";
-    } else {
-      html += '<button class="card" id="libRssEmpty" style="width:100%;display:flex;align-items:center;gap:12px;padding:13px 15px;margin-bottom:14px;text-align:left">' +
-        '<span class="rss-badge" style="width:36px;height:36px;border-radius:12px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none">' + MR.icon("rss") + "</span>" +
-        '<span style="flex:1;min-width:0"><b style="display:block;font-size:13.5px;font-weight:500;color:var(--ink)">RSS 报纸</b><small style="display:block;font-size:11.5px;color:var(--faint);margin-top:2px">订阅你喜欢的网站与博客，像翻报纸一样阅读</small></span>' +
-        MR.icon("right") + "</button>";
-    }
-
     // 筛选 chips + 列表区域
     html += '<div id="libListArea"></div>';
-
-    // FAB
-    html += '<button class="fab" id="libFab" aria-label="导入书籍">' + MR.icon("plus") + "</button>";
 
     root.innerHTML = html;
 
@@ -151,7 +125,12 @@ MR.library = (function () {
     let composing = false;
     q.addEventListener("compositionstart", () => { composing = true; });
     q.addEventListener("compositionend", () => { composing = false; onQuery(); });
-    q.addEventListener("input", () => { if (!composing) onQuery(); });
+    let queryTimer = null;
+    q.addEventListener("input", () => {
+      if (composing) return;
+      clearTimeout(queryTimer);
+      queryTimer = setTimeout(onQuery, 120);
+    });
     function onQuery() {
       ui.query = q.value || "";
       const clearBtn = root.querySelector("#libSearchClear");
@@ -167,12 +146,8 @@ MR.library = (function () {
       root.addEventListener("click", onClick);
       bindLongPress(root);
     }
-    root.querySelector("#libRssBtn").addEventListener("click", () => { if (MR.rss) MR.rss.openManager(); });
-    const rm = root.querySelector("#libRssManage");
-    if (rm) rm.addEventListener("click", () => { if (MR.rss) MR.rss.openManager(); });
-    const re = root.querySelector("#libRssEmpty");
-    if (re) re.addEventListener("click", () => { if (MR.rss) MR.rss.openManager(); });
-    root.querySelector("#libFab").addEventListener("click", openImport);
+    const upBtn = root.querySelector("#libUpload");
+    if (upBtn) upBtn.addEventListener("click", openImport);
     const contEl = root.querySelector("#libContinue");
     if (contEl) contEl.addEventListener("click", () => { MR.bridge.haptic(); MR.reader.open(contEl.dataset.bid); });
   }
@@ -236,7 +211,6 @@ MR.library = (function () {
     }));
     const ei = area.querySelector("#libEmptyImport");
     if (ei) ei.addEventListener("click", openImport);
-    bindLongPress(area.querySelector("#libBooks") || area);
   }
 
   function continueBook() {
@@ -253,8 +227,6 @@ MR.library = (function () {
     const more = e.target.closest("[data-more]");
     if (more) { e.stopPropagation(); MR.bridge.haptic(); openBookActions(more.dataset.more); return; }
     if (e.target.closest("#libContinue, #libFab, .chip, .pill-select, [data-lview], #libSearchClear, #libEmptyImport")) return;
-    const feed = e.target.closest("[data-feed]");
-    if (feed) { MR.bridge.haptic(); if (MR.rss) MR.rss.openFeed(feed.dataset.feed); return; }
     const card = e.target.closest(".book-card");
     if (card) {
       if (suppressClick) { suppressClick = false; return; }
@@ -266,26 +238,37 @@ MR.library = (function () {
 
   let suppressClick = false;
   function bindLongPress(scope) {
-    if (!scope) return;
+    if (!scope || scope.__lpBound) return;
+    scope.__lpBound = true;
     scope.addEventListener("touchstart", (e) => {
       const card = e.target.closest(".book-card, .cont-card");
       if (!card || e.target.closest(".book-more-btn")) return;
+      if (e.touches && e.touches.length > 1) return;
       const sx = e.touches[0].clientX, sy = e.touches[0].clientY;
+      const startScroll = window.scrollY || document.documentElement.scrollTop || 0;
+      const scrollRoot = document.querySelector(".view") || document.scrollingElement;
+      const startRootScroll = scrollRoot ? scrollRoot.scrollTop : 0;
+      let cancelled = false;
       longTimer = setTimeout(() => {
         longTimer = null;
+        // 滑动书架过程中（已经发生位移 / 滚动）不再误弹书籍详情
+        const movedNow = Math.abs((window.scrollY || 0) - startScroll) > 4 || Math.abs((scrollRoot && scrollRoot.scrollTop || 0) - startRootScroll) > 4 || !card.isConnected;
+        if (cancelled || movedNow) return;
         suppressClick = true;
         MR.bridge.haptic();
         if (card.classList.contains("cont-card")) MR.reader.open(card.dataset.bid);
         else openBookActions(card.dataset.bid);
         setTimeout(() => { suppressClick = false; }, 900);
       }, 460);
+      const clearLong = () => { if (longTimer) { clearTimeout(longTimer); longTimer = null; } scope.removeEventListener("touchmove", cancel, { passive: true }); scope.removeEventListener("touchend", clearLong); scope.removeEventListener("touchcancel", clearLong); scope.removeEventListener("scroll", onScroll, true); };
       const cancel = (ev) => {
-        if (ev.type === "touchmove" && ev.touches && (Math.abs(ev.touches[0].clientX - sx) > 10 || Math.abs(ev.touches[0].clientY - sy) > 10)) clearLong();
+        if (ev.type === "touchmove" && ev.touches && ev.touches[0] && (Math.abs(ev.touches[0].clientX - sx) > 6 || Math.abs(ev.touches[0].clientY - sy) > 6)) { cancelled = true; clearLong(); }
       };
-      const clearLong = () => { if (longTimer) { clearTimeout(longTimer); longTimer = null; } scope.removeEventListener("touchmove", cancel); scope.removeEventListener("touchend", clearLong); scope.removeEventListener("touchcancel", clearLong); };
+      const onScroll = () => { cancelled = true; clearLong(); };
       scope.addEventListener("touchmove", cancel, { passive: true });
       scope.addEventListener("touchend", clearLong);
       scope.addEventListener("touchcancel", clearLong);
+      window.addEventListener("scroll", onScroll, true);
     }, { passive: true });
     scope.addEventListener("contextmenu", (e) => {
       const card = e.target.closest(".book-card");
@@ -371,13 +354,20 @@ MR.library = (function () {
   }
 
   function openBookDetail(book) {
+    const st = (MR.store.state.stats && MR.store.state.stats.books) || {};
+    const bs = st[book.id] || {};
+    const secs = Number(bs.seconds) || 0;
+    const readTime = secs <= 0 ? "尚未记录" : U.fmtShortDuration(secs);
+    const chNo = (book.progress && book.progress.chapter != null ? book.progress.chapter : 0) + 1;
+    const pctNow = progressOf(book);
     const rows = [
       ["书名", book.title || "未命名"],
       ["作者", book.author || "佚名"],
       ["格式", book.format || "—"],
       ["章节", (book.chapterCount || 0) + " 章"],
       ["字数", U.fmtWords(book.wordCount || 0)],
-      ["阅读进度", Math.round(progressOf(book)) + "%" + (book.progress && book.progress.chapterTitle ? " · " + book.progress.chapterTitle : "")],
+      ["阅读进度", pctNow.toFixed(1) + "% · 第 " + Math.min(book.chapterCount || chNo, chNo) + " / " + (book.chapterCount || 0) + " 章" + (book.progress && book.progress.chapterTitle ? " · " + book.progress.chapterTitle : "")],
+      ["阅读时长", readTime + (bs.sessions ? " · 共 " + bs.sessions + " 次" : "")],
       ["书签", (book.bookmarks || []).length + " 个"],
       ["划线笔记", (book.highlights || []).length + " 条"],
       ["分类", book.category || "未分类"],

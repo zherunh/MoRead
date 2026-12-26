@@ -74,11 +74,19 @@ MR.db = (function () {
     },
 
     put: async function (store, val, key) {
+      if (store === "kv" && key == null && val && typeof val === "object" && val.id != null) key = val.id;
+      if (store === "kv" && key == null) { console.warn("db.put: kv 缺少 key，已忽略", val); return false; }
       if (!broken) {
         try {
           await idb(store, "readwrite", (os) => (store === "kv" ? os.put(val, key) : os.put(val)));
           return true;
-        } catch (e) { broken = true; }
+        } catch (e) {
+          // 仅真正的存储不可用才切换回退模式；单次参数错误（如 DataError）不能污染全局 broken 标记
+          const nm = e && e.name || "";
+          console.warn("db.put fail", store, nm, e);
+          if (nm === "DataError" || nm === "ConstraintError" || nm === "DataCloneError") return false;
+          broken = true;
+        }
       }
       try {
         if (store === "kv") {

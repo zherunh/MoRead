@@ -81,7 +81,7 @@ MR.bridge = (function () {
 
   const api = {
     has,
-    version: "1.17",
+    version: "1.17-1227",
 
     setSystemBars: function (statusColor, navColor, darkStatusIcons, darkNavIcons) {
       try {

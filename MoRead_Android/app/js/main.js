@@ -86,12 +86,14 @@ MR.main = (function () {
     view.scrollTop = 0;
     renderView();
     view.scrollTop = 0;
-    // v1.17：切换标签时的轻柔入场动效（重新触发需先移除类并强制回流）
-    try {
+    // 界面动画开关开启时：只对当前视图做一次轻量的位移/淡入，不给每个子元素重放动画
+    if (state().settings.uiAnim !== false) {
       view.classList.remove("mr-view-anim");
       void view.offsetWidth;
       view.classList.add("mr-view-anim");
-    } catch (e) {}
+    } else {
+      view.classList.remove("mr-view-anim");
+    }
   }
 
   /* ============================ 启动 ============================ */
@@ -116,8 +118,6 @@ MR.main = (function () {
       } catch (e) {}
       MR.store.applyAppearance();
       await MR.library.ensureCoverUrls();
-      // RSS 缓存（不阻塞启动）
-      if (MR.rss) setTimeout(() => { try { MR.rss.init(); } catch (e) {} }, 600);
       // WebDAV 自动同步（可选，静默双向合并）
       if (MR.sync && state().settings.davAuto && state().settings.davUrl) {
         setTimeout(() => { try { MR.sync.autoSync(); } catch (e) {} }, 4000);
@@ -126,6 +126,7 @@ MR.main = (function () {
       $("app").hidden = false;
       state().ready = true;
       renderTabbarAndHeader();
+      try { if (MR.novelwatch) MR.novelwatch.start(); } catch (e) {}
       $("hdActions").addEventListener("click", onHeaderAction);
       switchTab("library");
 
@@ -155,7 +156,8 @@ MR.main = (function () {
         const sub = bootEl.querySelector(".boot-sub");
         if (sub) sub.textContent = "启动失败：" + String(err && err.message || err).slice(0, 80);
       }
-      try { $("app").hidden = false; state().ready = true; renderTabbarAndHeader(); switchTab("library"); booted = true; } catch (e) {}
+      try { $("app").hidden = false; state().ready = true; renderTabbarAndHeader();
+      try { if (MR.novelwatch) MR.novelwatch.start(); } catch (e) {} switchTab("library"); booted = true; } catch (e) {}
     }
   }
 
@@ -174,8 +176,6 @@ MR.main = (function () {
       if (MR.reader && MR.reader.isOpen && MR.reader.isOpen()) { return !!MR.reader.back(); }
       // AI 页面
       if (MR.ai && MR.ai.isOpen && MR.ai.isOpen()) { return !!MR.ai.back(); }
-      // RSS 文章 / 报纸页
-      if (MR.rss && MR.rss.isOpen && MR.rss.isOpen()) { return !!MR.rss.back(); }
       // 非书架标签：回到书架
       if (booted && current !== "library") { switchTab("library"); return true; }
       return false;

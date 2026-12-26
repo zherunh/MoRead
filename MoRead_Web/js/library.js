@@ -1,6 +1,6 @@
 window.MR = window.MR || {};
 
-/* 书架：搜索、继续阅读、RSS 报纸横条、筛选、排序、网格/列表、封面卡片、导入、长按操作 */
+/* 书架：搜索、继续阅读、筛选、排序、网格/列表、封面卡片、导入、长按操作、作者推荐 */
 MR.library = (function () {
   const U = MR.util;
   const esc = U.esc;
@@ -91,7 +91,6 @@ MR.library = (function () {
         '<input id="libSearch" type="search" placeholder="搜索书名、作者、分类" value="' + esc(ui.query) + '" autocomplete="off">' +
         (ui.query ? '<button class="clear" id="libSearchClear" aria-label="清空">' + MR.icon("close") + "</button>" : "") +
       "</div>" +
-      '<button class="icon-btn" id="libRssBtn" aria-label="RSS 报纸">' + MR.icon("rss") + "</button>" +
     "</div>";
 
     // 继续阅读
@@ -113,32 +112,7 @@ MR.library = (function () {
       "</div>";
     }
 
-    // 作者推荐（异步填充，books/ 下的 EPUB 兜底书源）
-    html += '<div id="libRecMount"></div>';
-
-    // RSS 报纸
-    const feeds = s.settings.rssFeeds || [];
-    if (feeds.length) {
-      html += '<div class="lib-section-head"><h3>' + MR.icon("rss") + "我的报纸</h3>" +
-        '<button class="btn sm ghost" id="libRssManage">管理</button></div>' +
-        '<div class="rss-strip" id="libRssStrip">' + feeds.map((f) => {
-          let unread = 0;
-          try { unread = MR.rss ? MR.rss.unreadCount(f.id) : 0; } catch (e) {}
-          return '<button class="rss-card" data-feed="' + esc(f.id) + '">' +
-            '<span class="rss-badge">' + MR.icon("rss") + "</span>" +
-            "<b>" + esc(f.title || "未命名订阅") + "</b>" +
-            "<small>" + esc((MR.rss && MR.rss.statusText(f.id)) || "点击查看最新文章") + "</small>" +
-            (unread > 0 ? '<span class="rss-dot">' + (unread > 99 ? "99+" : unread) + "</span>" : "") +
-          "</button>";
-        }).join("") + "</div>";
-    } else {
-      html += '<button class="card" id="libRssEmpty" style="width:100%;display:flex;align-items:center;gap:12px;padding:13px 15px;margin-bottom:14px;text-align:left">' +
-        '<span class="rss-badge" style="width:36px;height:36px;border-radius:12px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none">' + MR.icon("rss") + "</span>" +
-        '<span style="flex:1;min-width:0"><b style="display:block;font-size:13.5px;font-weight:500;color:var(--ink)">RSS 报纸</b><small style="display:block;font-size:11.5px;color:var(--faint);margin-top:2px">订阅你喜欢的网站与博客，像翻报纸一样阅读</small></span>' +
-        MR.icon("right") + "</button>";
-    }
-
-    // 筛选 chips + 列表区域
+// 筛选 chips + 列表区域
     html += '<div id="libListArea"></div>';
 
     // FAB
@@ -148,9 +122,6 @@ MR.library = (function () {
 
     // 筛选与书籍列表独立渲染，输入时不闪烁
     renderListArea();
-
-    // 作者推荐挂载
-    if (MR.recommend && MR.recommend.mount) MR.recommend.mount(root);
 
     // 事件
     const q = root.querySelector("#libSearch");
@@ -173,11 +144,6 @@ MR.library = (function () {
       root.addEventListener("click", onClick);
       bindLongPress(root);
     }
-    root.querySelector("#libRssBtn").addEventListener("click", () => { if (MR.rss) MR.rss.openManager(); });
-    const rm = root.querySelector("#libRssManage");
-    if (rm) rm.addEventListener("click", () => { if (MR.rss) MR.rss.openManager(); });
-    const re = root.querySelector("#libRssEmpty");
-    if (re) re.addEventListener("click", () => { if (MR.rss) MR.rss.openManager(); });
     root.querySelector("#libFab").addEventListener("click", openImport);
     const contEl = root.querySelector("#libContinue");
     if (contEl) contEl.addEventListener("click", () => { MR.bridge.haptic(); MR.reader.open(contEl.dataset.bid); });
@@ -259,8 +225,6 @@ MR.library = (function () {
     const more = e.target.closest("[data-more]");
     if (more) { e.stopPropagation(); MR.bridge.haptic(); openBookActions(more.dataset.more); return; }
     if (e.target.closest("#libContinue, #libFab, .chip, .pill-select, [data-lview], #libSearchClear, #libEmptyImport")) return;
-    const feed = e.target.closest("[data-feed]");
-    if (feed) { MR.bridge.haptic(); if (MR.rss) MR.rss.openFeed(feed.dataset.feed); return; }
     const card = e.target.closest(".book-card");
     if (card) {
       if (suppressClick) { suppressClick = false; return; }

@@ -134,7 +134,6 @@ MR.reader = (function () {
       const s = ts; ts = null;
       const dt = Date.now() - s.t;
       const sel = window.getSelection ? String(window.getSelection()) : "";
-      if (sel && sel.length) { return; }
       if (s.h && R.side === "paged") {
         const c = $("readerContent");
         c.classList.add("anim");
@@ -150,13 +149,33 @@ MR.reader = (function () {
         const t = e.changedTouches[0];
         if (Math.abs(t.clientY - s.y) > 8) return;
       }
-      // 点击分区
+      // 点击分区（v1.17-1227：可设置翻页区域）
       if (R.ui) { setUI(false); return; }
-      const W = window.innerWidth;
-      const x = s.x;
-      if (x < W * 0.28) { if (R.side === "paged") prevPage(); else if (R.side === "memorial") nextChapter(); else prevChapter(); }
-      else if (x > W * 0.72) { if (R.side === "paged") nextPage(); else if (R.side === "memorial") prevChapter(); else nextChapter(); }
-      else setUI(true);
+      const W = window.innerWidth, H = window.innerHeight;
+      const x = s.x, y = s.y;
+      const zone = (MR.store.state.settings && MR.store.state.settings.tapZone) || "lr";
+      if (sel && sel.length) {
+        if (R.side === "paged") {
+          if (x < W * 0.28) { if (zone === "both") nextPage(); else prevPage(); return; }
+          if (x > W * 0.72) { nextPage(); return; }
+        }
+        return;
+      }
+      if (zone === "ud" && (R.side === "scroll" || R.side === "memorial")) {
+        if (y < H * 0.25) { prevChapter(); return; }
+        if (y > H * 0.75) { nextChapter(); return; }
+        setUI(true); return;
+      }
+      if (R.side === "paged") {
+        if (zone === "both") { if (x < W * 0.28 || x > W * 0.72) nextPage(); else setUI(true); }
+        else { if (x < W * 0.28) prevPage(); else if (x > W * 0.72) nextPage(); else setUI(true); }
+        return;
+      }
+      if (R.side === "memorial") {
+        if (x < W * 0.28) nextChapter(); else if (x > W * 0.72) prevChapter(); else setUI(true);
+        return;
+      }
+      if (x < W * 0.28) prevChapter(); else if (x > W * 0.72) nextChapter(); else setUI(true);
     });
     stage.addEventListener("touchcancel", () => { if (ts) { ts = null; snapBack(); showPage(true); } });
 
@@ -166,9 +185,20 @@ MR.reader = (function () {
       if (e.target.closest(".ec-share") || e.target.closest("mark.hl") || e.target.closest("a")) return;
       if (window.getSelection && String(window.getSelection()).length) return;
       if (R.ui) { setUI(false); return; }
-      const W = window.innerWidth, x = e.clientX;
-      if (x < W * 0.28) { if (R.side === "paged") prevPage(); else if (R.side === "memorial") nextChapter(); else prevChapter(); }
-      else if (x > W * 0.72) { if (R.side === "paged") nextPage(); else if (R.side === "memorial") prevChapter(); else nextChapter(); }
+      const W = window.innerWidth, H = window.innerHeight, x = e.clientX, y = e.clientY;
+      const zone = (MR.store.state.settings && MR.store.state.settings.tapZone) || "lr";
+      if (zone === "ud" && (R.side === "scroll" || R.side === "memorial")) {
+        if (y < H * 0.25) { prevChapter(); return; }
+        if (y > H * 0.75) { nextChapter(); return; }
+        setUI(true); return;
+      }
+      if (R.side === "paged") {
+        if (zone === "both") { if (x < W * 0.28 || x > W * 0.72) nextPage(); else setUI(true); }
+        else { if (x < W * 0.28) prevPage(); else if (x > W * 0.72) nextPage(); else setUI(true); }
+        return;
+      }
+      if (x < W * 0.28) { if (R.side === "memorial") nextChapter(); else prevChapter(); }
+      else if (x > W * 0.72) { if (R.side === "memorial") prevChapter(); else nextChapter(); }
       else setUI(true);
     });
     stage.addEventListener("touchstart", () => { R._touchMode = true; }, { passive: true, once: true });
@@ -290,6 +320,7 @@ MR.reader = (function () {
   async function close(silent) {
     if (!R.open) return;
     flushStats(true);
+    hideJumpBack();
     clearInterval(R.timer); R.timer = null;
     stopAutoTurn();
     clearTimeout(R.autoTimer);
@@ -696,10 +727,47 @@ MR.reader = (function () {
   }
   async function jumpToChapter(idx, opts) {
     opts = opts || {};
+    idx = Math.min(R.content.chapters.length - 1, Math.max(0, idx));
+    const prev = { chapter: R.chapter, page: R.page, scroll: R.scroll, ratio: withinRatio() };
     const turn = idx === R.chapter ? 0 : (idx > R.chapter ? 1 : -1);
     setUI(false);
     await renderChapter(idx, Object.assign({ page: 0, scroll: 0, turn }, opts));
     afterMove();
+    // 一次性移动 2 章及以上：底部弹出小窗询问是否回到原阅读位置，5 秒自动消失
+    if (!opts.noJumpBack && Math.abs(idx - prev.chapter) >= 2) showJumpBack(prev);
+  }
+
+  let jumpBackTimer = null;
+  function hideJumpBack() {
+    clearTimeout(jumpBackTimer); jumpBackTimer = null;
+    const el = $("rdJumpBack");
+    if (el) el.remove();
+  }
+  function showJumpBack(prev) {
+    hideJumpBack();
+    const rd = $("reader");
+    if (!rd) return;
+    const el = document.createElement("div");
+    el.id = "rdJumpBack";
+    el.className = "rd-jumpback";
+    el.innerHTML = '<span>已跳转 ' + Math.abs(R.chapter - prev.chapter) + ' 章</span><button type="button" data-jb="back">回到之前的阅读位置</button><button type="button" class="jb-x" data-jb="close" aria-label="关闭">' + MR.icon("close") + "</button>";
+    rd.appendChild(el);
+    requestAnimationFrame(() => el.classList.add("show"));
+    jumpBackTimer = setTimeout(() => { hideJumpBack(); }, 5000);
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-jb]");
+      if (!b) return;
+      const act = b.dataset.jb;
+      hideJumpBack();
+      if (act === "back") {
+        const back = prev.chapter;
+        const opts = { turn: -1, noJumpBack: true };
+        if (R.side === "paged") opts.pageRatio = prev.ratio;
+        else if (R.side === "memorial") { opts.memRatio = prev.ratio; opts.ratio = prev.ratio; }
+        else { opts.scrollRatio = prev.ratio; }
+        renderChapter(back, opts).then(() => { afterMove(); rdToast("已回到之前的阅读位置"); });
+      }
+    });
   }
 
   let finishedOnce = false;
@@ -970,7 +1038,6 @@ MR.reader = (function () {
     html += '<button data-sact="note">' + MR.icon("note") + "<span>笔记</span></button>";
     html += '<button data-sact="copy">' + MR.icon("copy") + "<span>复制</span></button>";
     html += '<button data-sact="search">' + MR.icon("search") + "<span>搜书</span></button>";
-    html += '<button data-sact="ai">' + MR.icon("sparkle") + "<span>问AI</span></button>";
     html += '<button data-sact="close">' + MR.icon("close") + "<span>取消</span></button>";
     bar.innerHTML = html;
     bar.hidden = false;
@@ -1008,7 +1075,7 @@ MR.reader = (function () {
       openSearch(term);
       return;
     }
-    if (act === "ai") {
+    if (act === "ai") { if (!MR.ai) return;
       const q = "请结合上下文解释这段话：\n> " + info.text + "\n\n（出自《" + R.book.title + "》" + (R.content.chapters[R.chapter].title || "") + "）";
       clearSelection(); hideSelBar(); R.sel = null; R.selInfo = null;
       setUI(false);

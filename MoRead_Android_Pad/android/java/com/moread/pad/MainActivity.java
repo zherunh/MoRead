@@ -1,9 +1,19 @@
 package com.moread.pad;
 
 import android.app.Activity;
+import android.app.WallpaperColors;
+import android.app.WallpaperManager;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.provider.DocumentsContract;
+import android.util.Base64;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -31,8 +41,12 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
+
+import org.json.JSONArray;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -194,7 +208,64 @@ public class MainActivity extends Activity {
             filePathCallback = null;
             return;
         }
+        if (requestCode == REQ_NOVEL_DIR) {
+            if (resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+                Uri tree = data.getData();
+                try {
+                    int flags = data.getFlags() & (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    getContentResolver().takePersistableUriPermission(tree, flags & Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignored) {}
+                SharedPreferences sp = getSharedPreferences("moread_prefs", Context.MODE_PRIVATE);
+                sp.edit().putString("novel_dir", tree.toString()).apply();
+            }
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    private static final int REQ_NOVEL_DIR = 9701;
+    private static boolean isNovelExt(String name) {
+        if (name == null) return false;
+        String l = name.toLowerCase(Locale.ROOT);
+        return l.endsWith(".epub") || l.endsWith(".txt") || l.endsWith(".md") || l.endsWith(".markdown")
+                || l.endsWith(".fb2") || l.endsWith(".html") || l.endsWith(".htm") || l.endsWith(".xhtml")
+                || l.endsWith(".cbz");
+    }
+
+    private void collectNovelDocs(Uri tree, String parentDocId, boolean recurse, JSONArray out, int depth) {
+        try {
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDocId);
+            Cursor c = getContentResolver().query(children, new String[]{
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    DocumentsContract.Document.COLUMN_SIZE,
+                    DocumentsContract.Document.COLUMN_LAST_MODIFIED
+            }, null, null, null);
+            if (c == null) return;
+            while (c.moveToNext()) {
+                String docId = c.getString(0);
+                String name = c.getString(1);
+                String mime = c.getString(2);
+                long size = c.isNull(3) ? 0 : c.getLong(3);
+                long mtime = c.isNull(4) ? 0 : c.getLong(4);
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                    if (recurse && depth < 2) collectNovelDocs(tree, docId, recurse, out, depth + 1);
+                    continue;
+                }
+                if (!isNovelExt(name)) continue;
+                JSONObject o = new JSONObject();
+                try {
+                    o.put("id", docId);
+                    o.put("name", name);
+                    o.put("size", size);
+                    o.put("mtime", mtime);
+                    o.put("uri", DocumentsContract.buildDocumentUriUsingTree(tree, docId).toString());
+                    out.put(o);
+                } catch (Exception ignored) {}
+            }
+            c.close();
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -359,7 +430,7 @@ public class MainActivity extends Activity {
                     sb.append(k).append(": ").append(v).append("\r\n");
                 }
             }
-            if (!hasUA) sb.append("User-Agent: MoReadPad/1.10\r\n");
+            if (!hasUA) sb.append("User-Agent: MoRead/1.10\r\n");
             if (body != null) {
                 if (body.length > 0 && !hasCT) sb.append("Content-Type: application/octet-stream\r\n");
                 sb.append("Content-Length: ").append(body.length).append("\r\n");
@@ -612,7 +683,107 @@ public class MainActivity extends Activity {
                 String vn = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
                 if (vn != null && !vn.isEmpty()) return vn;
             } catch (Exception ignored) {}
-            return "1.10";
+            return "1.17-1227";
+        }
+
+        /* ---------- v1.17-1227：系统壁纸取色 ---------- */
+        @JavascriptInterface
+        public String wallpaperColor() {
+            try {
+                WallpaperManager wm = WallpaperManager.getInstance(MainActivity.this);
+                if (Build.VERSION.SDK_INT >= 27) {
+                    WallpaperColors wc = wm.getWallpaperColors(WallpaperManager.FLAG_SYSTEM);
+                    if (wc != null && wc.getPrimaryColor() != null) {
+                        int p = wc.getPrimaryColor().toArgb();
+                        int r = (int) (Color.red(p) * 1.10), g = (int) (Color.green(p) * 1.10), b = (int) (Color.blue(p) * 1.10);
+                        return String.format(Locale.ROOT, "#%02X%02X%02X", Math.min(255, r), Math.min(255, g), Math.min(255, b));
+                    }
+                }
+                Drawable d = wm.getDrawable();
+                if (d instanceof BitmapDrawable) {
+                    Bitmap bm = ((BitmapDrawable) d).getBitmap();
+                    if (bm != null) {
+                        long r = 0, g = 0, b = 0; int n = 0;
+                        int w = bm.getWidth(), h = bm.getHeight();
+                        int stepX = Math.max(1, w / 16), stepY = Math.max(1, h / 16);
+                        for (int y = h / 4; y < h * 3 / 4; y += stepY) {
+                            for (int x = w / 4; x < w * 3 / 4; x += stepX) {
+                                int px = bm.getPixel(Math.min(w - 1, x), Math.min(h - 1, y));
+                                r += Color.red(px); g += Color.green(px); b += Color.blue(px); n++;
+                            }
+                        }
+                        if (n > 0) {
+                            r = Math.min(255, r / n * 110 / 100); g = Math.min(255, g / n * 110 / 100); b = Math.min(255, b / n * 110 / 100);
+                            return String.format(Locale.ROOT, "#%02X%02X%02X", (int) r, (int) g, (int) b);
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+            return "";
+        }
+
+        /* ---------- v1.17-1227：自定义小说存放目录（SAF 授权 + 目录监听数据源） ---------- */
+        @JavascriptInterface
+        public String getNovelDir() {
+            try {
+                SharedPreferences sp = getSharedPreferences("moread_prefs", Context.MODE_PRIVATE);
+                String v = sp.getString("novel_dir", "");
+                return v == null ? "" : v;
+            } catch (Exception e) { return ""; }
+        }
+
+        @JavascriptInterface
+        public void pickNovelDir() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                        startActivityForResult(i, REQ_NOVEL_DIR);
+                    } catch (Exception e) { toast("无法打开目录选择器"); }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void forgetNovelDir() {
+            try {
+                SharedPreferences sp = getSharedPreferences("moread_prefs", Context.MODE_PRIVATE);
+                String v = sp.getString("novel_dir", "");
+                if (v != null && !v.isEmpty()) {
+                    try { getContentResolver().releasePersistableUriPermission(Uri.parse(v), Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
+                }
+                sp.edit().remove("novel_dir").apply();
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public String listNovelFiles() {
+            try {
+                String s = getNovelDir();
+                if (s == null || s.isEmpty()) return "[]";
+                Uri tree = Uri.parse(s);
+                JSONArray out = new JSONArray();
+                collectNovelDocs(tree, DocumentsContract.getTreeDocumentId(tree), true, out, 0);
+                return out.toString();
+            } catch (Exception e) { return "[]"; }
+        }
+
+        @JavascriptInterface
+        public String readNovelFile(String docId) {
+            try {
+                String s = getNovelDir();
+                if (s == null || s.isEmpty() || docId == null) return "";
+                Uri docUri = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(s), docId);
+                InputStream in = getContentResolver().openInputStream(docUri);
+                if (in == null) return "";
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                in.close();
+                return Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+            } catch (Exception e) { return ""; }
         }
 
         @JavascriptInterface

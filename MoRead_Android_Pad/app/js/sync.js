@@ -40,16 +40,21 @@ MR.sync = (function () {
     const headers = Object.assign({}, opt.headers || {});
     const a = authHeader();
     if (a) headers["Authorization"] = a;
-    headers["User-Agent"] = "MoReadPad/1.17";
+    headers["User-Agent"] = "MoReadPad/1.17-1227";
+    const _bl = (v) => typeof v === "string" ? new TextEncoder().encode(v).length : (v && v.byteLength || 0);
+    _traffic.up += _bl(opt.body);
     const r = await MR.bridge.http(url, { method: method, headers: headers, body: opt.body, timeout: opt.timeout || 60000 });
+    if (typeof r.body === "string") _traffic.down += new TextEncoder().encode(r.body).length;
     if (r.status === 0) throw new Error("网络请求失败：" + (r.error || "无法连接服务器"));
     return r;
   }
   async function sendBytes(method, url, u8) {
-    const headers = { "Content-Type": "application/octet-stream", "User-Agent": "MoReadPad/1.17" };
+    const headers = { "Content-Type": "application/octet-stream", "User-Agent": "MoReadPad/1.17-1227" };
     const a = authHeader();
     if (a) headers["Authorization"] = a;
+    _traffic.up += u8 ? u8.length : 0;
     const r = await MR.bridge.httpBytes(url, { method: method, headers: headers, body: u8, timeout: 120000 });
+    if (r.bytes) _traffic.down += r.bytes.length;
     if (r.status === 0) throw new Error("网络请求失败：" + (r.error || "无法连接服务器"));
     return r;
   }
@@ -282,7 +287,15 @@ MR.sync = (function () {
     return content;
   }
 
-  /* ------------------------------ 同步主流程 ------------------------------ */
+  /* ------------------------------ 增量同步主流程 ------------------------------ */
+  let _traffic = { up: 0, down: 0 };
+  function fnv(str) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return (h >>> 0).toString(16).padStart(8, "0");
+  }
+  function metaHash(b) { return fnv(JSON.stringify(cleanBook(b))); }
+
   async function runSync(mode) {
     const s = S();
     if (!String(s.davUrl || "").trim()) throw new Error("请先填写 WebDAV 地址");
@@ -290,6 +303,7 @@ MR.sync = (function () {
     const root = base + "MoRead/";
     const booksRoot = root + "books/";
     try { await MR.store.persistSettingsNow(); } catch (e) {}
+    _traffic = { up: 0, down: 0 };
     await mkcol(root);
     await mkcol(booksRoot);
 
@@ -297,116 +311,113 @@ MR.sync = (function () {
     const db = MR.db;
     const lib = state().library;
 
+    // 读取远端增量清单（很小），只同步哈希变化的书目元数据
+    let manifest = { v: 2, books: {}, settingsHash: "", statsHash: "" };
+    const mr = await req("GET", root + "manifest.json");
+    if (mr.status === 200) { try { const m = JSON.parse(mr.body); if (m && typeof m === "object") manifest = Object.assign(manifest, m); } catch (e) {} }
+    else if (mr.status === 401) throw new Error("认证失败（401）");
+    if (!manifest.books) manifest.books = {};
+    let davState = null;
+    try { davState = await db.get("kv", "davState"); } catch (e) {}
+    davState = davState && davState.books ? davState : { books: {}, statsHash: "" };
+    if (!davState.books) davState.books = {};
+
     if (mode === "download" || mode === "merge") {
-      const r = await req("GET", root + "library.json");
-      if (r.status === 401) throw new Error("认证失败（401）");
-      if (r.status === 404) {
-        if (mode === "download") throw new Error("云端还没有备份，请先执行一次「上传备份」");
-      } else if (r.status === 200) {
-        let remote = [];
-        try { remote = JSON.parse(r.body); } catch (e) { remote = []; }
-        if (!Array.isArray(remote)) remote = [];
-        for (const rb of remote) {
-          if (!rb || !rb.id) continue;
-          const lb = lib.find((b) => b.id === rb.id);
-          if (lb) {
-            if (mergeBook(lb, rb)) {
-              downloaded++;
-              try { await db.put("books", cleanBook(lb)); } catch (e) {}
-            }
-          } else {
-            let content = null;
-            try { content = await db.get("content", rb.id); } catch (e) {}
-            if (!content && s.davBooks) {
-              const zr = await sendBytes("GET", joinUrl(booksRoot, rb.id + ".zip"), null);
-              if (zr.status === 200 && zr.bytes && zr.bytes.length) {
-                try { content = await importBookZip(zr.bytes, rb.id); }
-                catch (e) { console.warn("cloud book unzip fail", rb.id, e); }
-              }
-            }
-            if (content && content.chapters && content.chapters.length) {
-              const nb = MR.store.normBook(cleanBook(rb));
-              nb.id = rb.id;
-              content.id = rb.id;
-              await db.put("content", content);
-              await db.put("books", nb);
-              lib.push(nb);
-              downloaded++;
-            } else if (s.davBooks) {
-              note = "部分云端书籍下载或解析失败";
-            } else {
-              note = "部分云端书籍未下载（请开启「同步书籍文件」）";
-            }
+      const ids = Object.keys(manifest.books);
+      if (!ids.length && mode === "download") throw new Error("云端还没有备份，请先执行一次「上传备份」");
+      for (const id of ids) {
+        const re = manifest.books[id] || {};
+        const lb = lib.find((b) => b.id === id);
+        if (lb && metaHash(lb) === re.metaHash) { davState.books[id] = re; continue; }
+        const mr2 = await req("GET", joinUrl(booksRoot, id + ".json"));
+        if (mr2.status !== 200) continue;
+        let rb; try { rb = JSON.parse(mr2.body); } catch (e) { continue; }
+        if (!rb || !rb.id) continue;
+        if (lb) {
+          if (mergeBook(lb, rb)) { downloaded++; try { await db.put("books", cleanBook(lb)); } catch (e) {} }
+          davState.books[id] = re;
+        } else {
+          let content = null;
+          try { content = await db.get("content", id); } catch (e) {}
+          if (!content && s.davBooks) {
+            const zr = await sendBytes("GET", joinUrl(booksRoot, id + ".zip"), null);
+            if (zr.status === 200 && zr.bytes && zr.bytes.length) { try { content = await importBookZip(zr.bytes, id); } catch (e) {} }
           }
+          if (content && content.chapters && content.chapters.length) {
+            const nb = MR.store.normBook(cleanBook(rb)); nb.id = id; content.id = id;
+            await db.put("content", content); await db.put("books", nb); lib.push(nb); downloaded++;
+            davState.books[id] = re;
+          } else if (s.davBooks) note = "部分云端书籍下载或解析失败";
+          else note = "部分云端书籍未下载（请开启「同步书籍文件」）";
         }
-      } else {
-        throw new Error("读取云端书库失败：" + r.status);
       }
+      if (manifest.statsHash && manifest.statsHash !== davState.statsHash) {
+        const gr = await req("GET", root + "stats.json");
+        if (gr.status === 200) { try { mergeStats(state().stats, JSON.parse(gr.body)); await MR.store.persistStats(); davState.statsHash = manifest.statsHash; } catch (e) {} }
+      }
+      if (mode === "download") { try { await db.put("kv", Object.assign({ id: "davState" }, davState)); } catch (e) {} }
     }
 
     if (mode === "upload" || mode === "merge") {
       lib.sort((a, b) => (b.lastReadAt || b.addedAt || 0) - (a.lastReadAt || a.addedAt || 0));
-      const pr = await req("PUT", root + "library.json", {
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-        body: JSON.stringify(lib.map(cleanBook)),
-        timeout: 90000,
-      });
-      if (!pr.ok) throw new Error(putErr(pr));
-      uploaded++;
-
-      const safe = Object.assign({}, S());
-      safe.davPass = "";
-      const sr = await req("PUT", root + "settings.json", {
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-        body: JSON.stringify(safe),
-      });
-      if (!sr.ok) throw new Error(putErr(sr));
-
-      // 统计：先读取云端逐日取大值合并，再上传合并后的结果
-      let mergedStats = null;
-      const gr = await req("GET", root + "stats.json");
-      if (gr.status === 200) {
-        try { mergeStats(state().stats, JSON.parse(gr.body)); mergedStats = true; } catch (e) {}
-      }
-      const stR = await req("PUT", root + "stats.json", {
-        headers: { "Content-Type": "application/json; charset=utf-8" },
-        body: JSON.stringify(state().stats),
-      });
-      if (stR.ok) {
-        uploaded++;
-        if (mergedStats) { try { await MR.store.persistStats(); } catch (e) {} }
-      }
-
-      if (s.davBooks) {
-        for (const b of lib) {
-          const content = await db.get("content", b.id);
-          if (!content || !content.chapters) continue;
-          let cover = null;
-          try { cover = await db.get("covers", b.id); } catch (e) {}
-          const zip = await buildBookZip(b, content, cover);
-          const ur = await sendBytes("PUT", joinUrl(booksRoot, b.id + ".zip"), zip);
-          if (!ur.ok) throw new Error("上传书籍失败：" + (ur.error || ("HTTP " + ur.status)));
+      for (const b of lib) {
+        const mh = metaHash(b);
+        const cur = manifest.books[b.id] || {};
+        if (cur.metaHash !== mh) {
+          const pr = await req("PUT", joinUrl(booksRoot, b.id + ".json"), {
+            headers: { "Content-Type": "application/json; charset=utf-8" },
+            body: JSON.stringify(cleanBook(b)),
+            timeout: 90000,
+          });
+          if (!pr.ok) throw new Error(putErr(pr));
           uploaded++;
+          manifest.books[b.id] = { metaHash: mh, contentHash: cur.contentHash || "", updatedAt: Number(b.updatedAt) || Date.now() };
+        }
+        if (s.davBooks) {
+          const content = await db.get("content", b.id);
+          if (content && content.chapters) {
+            const ch = fnv(JSON.stringify(content));
+            if ((manifest.books[b.id] || {}).contentHash !== ch) {
+              let cover = null;
+              try { cover = await db.get("covers", b.id); } catch (e) {}
+              const zip = await buildBookZip(b, content, cover);
+              const ur = await sendBytes("PUT", joinUrl(booksRoot, b.id + ".zip"), zip);
+              if (!ur.ok) throw new Error("上传书籍失败：" + (ur.error || ("HTTP " + ur.status)));
+              uploaded++;
+              manifest.books[b.id] = Object.assign({}, manifest.books[b.id], { contentHash: ch });
+            }
+          }
         }
       }
-    }
-
-    if (mode === "download") {
-      const gr = await req("GET", root + "stats.json");
-      if (gr.status === 200) {
-        try {
-          mergeStats(state().stats, JSON.parse(gr.body));
-          await MR.store.persistStats();
-        } catch (e) {}
+      const safe = Object.assign({}, S()); safe.davPass = "";
+      const sh = fnv(JSON.stringify(safe));
+      if (manifest.settingsHash !== sh) {
+        const sr = await req("PUT", root + "settings.json", { headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify(safe) });
+        if (!sr.ok) throw new Error(putErr(sr));
+        manifest.settingsHash = sh;
       }
+      if (manifest.statsHash !== davState.statsHash) {
+        const gr = await req("GET", root + "stats.json");
+        if (gr.status === 200) { try { mergeStats(state().stats, JSON.parse(gr.body)); await MR.store.persistStats(); } catch (e) {} }
+      }
+      const sth = fnv(JSON.stringify(state().stats || {}));
+      if (manifest.statsHash !== sth) {
+        const stR = await req("PUT", root + "stats.json", { headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify(state().stats) });
+        if (stR.ok) { uploaded++; manifest.statsHash = sth; }
+      }
+      manifest.v = 2;
+      await req("PUT", root + "manifest.json", { headers: { "Content-Type": "application/json; charset=utf-8" }, body: JSON.stringify(manifest) });
+      davState = { books: manifest.books, statsHash: manifest.statsHash };
+      try { await db.put("kv", Object.assign({ id: "davState" }, davState)); } catch (e) {}
     }
 
-    const msg = mode === "upload" ? "已上传书库与进度（" + uploaded + " 项）"
+    const fmtB = (n) => n < 1024 ? n + " B" : n < 1024 * 1024 ? (n / 1024).toFixed(1) + " KB" : (n / 1024 / 1024).toFixed(2) + " MB";
+    const msg = mode === "upload" ? "已上传（" + uploaded + " 项变更）"
       : mode === "download" ? "已从云端合并（" + downloaded + " 项）"
       : "双向同步完成：上传 " + uploaded + " 项，合并 " + downloaded + " 项";
-    return { ok: true, message: note ? msg + "；" + note : msg, uploaded: uploaded, downloaded: downloaded };
+    const msg2 = msg + " · 流量 上传 " + fmtB(_traffic.up) + " / 下载 " + fmtB(_traffic.down);
+    return { ok: true, message: note ? msg2 + "；" + note : msg2, uploaded: uploaded, downloaded: downloaded };
   }
-
   async function refreshUI() {
     try {
       await MR.store.load();

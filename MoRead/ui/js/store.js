@@ -4,6 +4,8 @@ export const DEFAULTS = {
   theme: "neu",
   accent: "",
   bgColor: "",
+  uiRadius: 1,
+  novelDir: "",
   dark: false,
   mode: "day",
   readBg: "",
@@ -400,10 +402,22 @@ export function applyAppearance() {
   // 纸质（自然有机）主题使用固定配色，不被自定义主题色覆盖。
   applyAccent((s.theme || "neu") === "paper" ? "" : s.accent || "");
   applyBgColor(s.bgColor || "");
+  applyRadius(s.uiRadius);
   document.querySelector(".app")?.classList.toggle("rail-min", !!s.sidebarCollapsed);
   applyCustomCss(s.customCss);
   const reader = document.querySelector(".reader");
   if (reader) applyReaderStyle(reader);
+}
+
+/** 圆角大小：系数 0.5 ~ 1.6，1 为默认。统一覆盖 --r-card / --r-ctl / --r-sm。 */
+export function applyRadius(k) {
+  const root = document.documentElement;
+  const n = Number(k);
+  const f = Number.isFinite(n) ? Math.min(1.6, Math.max(0.5, n)) : 1;
+  root.style.setProperty("--r-card", Math.round(24 * f) + "px");
+  root.style.setProperty("--r-ctl", Math.round(15 * f) + "px");
+  root.style.setProperty("--r-sm", Math.round(10 * f) + "px");
+  root.style.setProperty("--r-pill", f >= 0.99 ? "999px" : Math.round(999) + "px");
 }
 
 const BG_VARS = ["--bg", "--bg-deep", "--surface", "--surface-2", "--sunken", "--lo", "--hi", "--ink", "--ink-2", "--faint", "--line", "--line-strong"];

@@ -14,7 +14,7 @@ MR.store = (function () {
     paragraphSpacing: 1.0,
     justify: true,
     pageMode: "paged",
-    dualColumn: false,
+    dualColumn: true,
     convert: "none",
     autoTurnSec: 0,
   };
@@ -42,7 +42,8 @@ MR.store = (function () {
     paragraphSpacing: 1.0,
     justify: true,
     pageMode: "paged",
-    dualColumn: false,
+    dualColumn: true,
+    tapZone: "lr",
     convert: "none",
     autoTurnSec: 0,
     showEndCard: true,
@@ -158,6 +159,29 @@ MR.store = (function () {
     return "light";
   }
 
+  function normalizeHex(v) {
+    let s = String(v || "").trim().replace(/^0x/i, "").replace(/^#/, "");
+    if (/^[0-9a-f]{3}$/i.test(s)) s = s.split("").map((c) => c + c).join("");
+    if (!/^[0-9a-f]{6}$/i.test(s)) return "";
+    return "#" + s.toUpperCase();
+  }
+  /* 由单一底色推导整套表面色与文字色（非蒙版式覆盖） */
+  function paletteFromBg(bg) {
+    const hex = normalizeHex(bg);
+    if (!hex) return null;
+    const dark = U.isDarkColor(hex);
+    return {
+      dark: dark,
+      bg: hex,
+      bgDeep: U.mixHex(hex, dark ? "#000000" : "#334155", dark ? 0.24 : 0.10),
+      surface: U.mixHex(hex, "#ffffff", dark ? 0.07 : 0.62),
+      surface2: U.mixHex(hex, "#ffffff", dark ? 0.13 : 0.86),
+      sunken: U.mixHex(hex, dark ? "#000000" : "#64748b", dark ? 0.24 : 0.075),
+      ink: dark ? "#E9EEF6" : U.mixHex(hex, "#141b26", 0.88),
+      ink2: dark ? "#AFB9C9" : U.mixHex(hex, "#141b26", 0.66),
+    };
+  }
+
   function applyAppearance() {
     const s = state.settings;
     const root = document.documentElement;
@@ -170,24 +194,24 @@ MR.store = (function () {
 
     // 主题色：新拟态默认取主题自带强调色；用户自定义时覆盖
     const themeAccent = s.theme === "paper" ? "#5C4033" : s.theme === "minimal" ? "#1F6F5C" : "#6C79F0";
-    const accent = s.accent || ((s.theme === "neu") ? ACCENTS[0].color : themeAccent);
-    if (s.theme === "neu" || s.accent) {
+    const accent = normalizeHex(s.accent) || ((s.theme === "neu") ? ACCENTS[0].color : themeAccent);
+    if (s.theme === "neu" || normalizeHex(s.accent)) {
       root.style.setProperty("--accent", accent);
       root.style.setProperty("--accent-ink", "#FFFFFF");
       root.style.setProperty("--accent-soft", U.rgba(accent, mode === "dark" ? 0.2 : 0.13));
       root.style.setProperty("--accent-glow", U.rgba(accent, 0.36));
     }
 
-    // 自定义背景色（浅色模式下作用于新拟态/纸质主题）
-    if (s.bgColor && mode !== "dark" && mode !== "eye") {
-      const bg = s.bgColor;
-      const dark = U.isDarkColor(bg);
-      const surf2 = U.mixHex(bg, dark ? "#ffffff" : "#ffffff", dark ? 0.045 : 0.5);
-      root.style.setProperty("--bg", bg);
-      root.style.setProperty("--surface", bg);
-      root.style.setProperty("--surface-2", surf2);
-      root.style.setProperty("--sunken", U.mixHex(bg, dark ? "#000000" : "#5c6a80", dark ? 0.12 : 0.05));
-      root.style.setProperty("--bg-deep", U.mixHex(bg, "#000000", 0.06));
+    // 背景色：据此推导整套页面、卡片、输入框与文字配色，真实替换页面底色
+    const palette = s.bgColor ? paletteFromBg(s.bgColor) : null;
+    if (palette) {
+      root.style.setProperty("--bg", palette.bg);
+      root.style.setProperty("--bg-deep", palette.bgDeep);
+      root.style.setProperty("--surface", palette.surface);
+      root.style.setProperty("--surface-2", palette.surface2);
+      root.style.setProperty("--sunken", palette.sunken);
+      root.style.setProperty("--ink", palette.ink);
+      root.style.setProperty("--ink-2", palette.ink2);
     }
 
     const cs = getComputedStyle(root);
@@ -209,14 +233,15 @@ MR.store = (function () {
       ink = "#8A93A4";
       fs = 22;
       margin = 22;
+    } else if (s.bgColor && paletteFromBg(s.bgColor)) {
+      const p = paletteFromBg(s.bgColor);
+      bg = p.bg; ink = p.ink;
     } else if (s.mode === "night") {
-      bg = s.bgColor && U.isDarkColor(s.bgColor) ? s.bgColor : "#15181E";
+      bg = "#15181E";
       ink = "#C8CFDB";
     } else if (s.mode === "eye") {
-      if (s.bgColor) bg = s.bgColor; else bg = "#E4EAE0";
+      bg = "#E4EAE0";
       ink = "#2B3328";
-    } else if (s.bgColor) {
-      bg = s.bgColor;
     }
     if (s.mode !== "nighteye" && s.readBg) bg = s.readBg;
     return { bg, ink, fontSize: fs, margin };
@@ -297,7 +322,7 @@ MR.store = (function () {
   }
 
   MR.store = {
-    DEFAULT_READING, DEFAULTS, AI_DEFAULTS, ACCENTS, normPageMode, normConvert,
+    DEFAULT_READING, DEFAULTS, AI_DEFAULTS, ACCENTS, normPageMode, normConvert, normalizeHex, paletteFromBg,
     state,
     normalizeStats, normBook,
     load: async function () {

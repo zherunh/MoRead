@@ -1,13 +1,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod btnd;
-mod rss;
 mod commands;
 mod dav;
 mod fonts;
 mod formats;
 mod model;
 mod store;
+
+/// 应用展示版本号：大版本 1.17，编号 1227
+pub const APP_VERSION: &str = "1.17-1227";
 
 use model::{Book, BookContent, Settings};
 use std::path::{Path, PathBuf};
@@ -428,6 +430,14 @@ pub fn run() {
             let _ = crate::commands::ensure_mini_window(app.handle());
             // 设置页使用独立窗口（类似小窗），同样在启动时预建隐藏。
             let _ = crate::commands::ensure_settings_window(app.handle());
+            // 自定义小说目录监听：每 2.5 秒轻量巡检一次，新文件自动同步进书架。
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    let _ = crate::commands::novel_watch_tick(&handle);
+                });
+            }
             let _ = apply_boss_key(app.handle(), &settings.boss_key);
             build_tray(app)?;
             if !settings.tray_enabled {
@@ -562,12 +572,11 @@ pub fn run() {
             commands::ai_config_get,
             commands::ai_config_set,
             commands::open_external,
-        rss::rss_feeds,
-        rss::rss_add_feed,
-        rss::rss_remove_feed,
-        rss::rss_fetch,
             commands::tray_set_enabled,
-            commands::copy_png_to_clipboard
+            commands::copy_png_to_clipboard,
+            commands::novel_dir_set,
+            commands::novel_dir_scan,
+            commands::wallpaper_color
         ]);
 
     builder

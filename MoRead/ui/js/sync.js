@@ -9,7 +9,7 @@ function addLog(text, tone = "") {
   const time = new Date().toLocaleTimeString("zh-CN", { hour12: false });
   logLines.unshift({ text, tone, time });
   if (logLines.length > 20) logLines.pop();
-  const el = document.getElementById("syncLog");
+  const el = document.querySelector("#syncLog");
   if (el) el.innerHTML = logHtml();
 }
 
@@ -30,7 +30,15 @@ export function renderSync(container) {
 /** 设置弹窗里的「同步」页：只渲染内容，不带头部。 */
 export function renderSyncPanel(container) {
   if (!container) return;
-  const s = state.settings;
+  try { renderSyncPanelInner(container); } catch (e) {
+    console.error("sync panel render failed", e);
+    container.innerHTML = `<section class="panel"><div class="panel-head"><h2>同步</h2><p>同步设置加载失败：${escapeHtml(String(e && e.message || e))}</p></div></section>`;
+  }
+}
+
+function renderSyncPanelInner(container) {
+  const s = state.settings || {};
+  const $id = (id) => container.querySelector("#" + id);
   container.innerHTML = `
       <section class="panel">
         <div class="panel-head"><h2>连接</h2><p>支持坚果云、Nextcloud、群晖等 WebDAV 服务。</p></div>
@@ -93,19 +101,19 @@ export function renderSyncPanel(container) {
   container.querySelectorAll(".sync-grid, .sync-panel > .panel").forEach((el) => el.classList.add("sync-panel-item"));
 
   const persist = () => {
-    s.davUrl = document.getElementById("davUrl").value.trim();
-    s.davUser = document.getElementById("davUser").value.trim();
-    s.davPass = document.getElementById("davPass").value;
+    s.davUrl = $id("davUrl").value.trim();
+    s.davUser = $id("davUser").value.trim();
+    s.davPass = $id("davPass").value;
     saveSettings(500);
   };
-  ["davUrl", "davUser", "davPass"].forEach((id) => document.getElementById(id).addEventListener("input", persist));
+  ["davUrl", "davUser", "davPass"].forEach((id) => $id(id).addEventListener("input", persist));
 
-  document.getElementById("swBooks").addEventListener("click", (e) => {
+  $id("swBooks").addEventListener("click", (e) => {
     s.davBooks = !s.davBooks;
     e.currentTarget.classList.toggle("on", s.davBooks);
     saveSettings();
   });
-  document.getElementById("swAuto").addEventListener("click", (e) => {
+  $id("swAuto").addEventListener("click", (e) => {
     s.davAuto = !s.davAuto;
     e.currentTarget.classList.toggle("on", s.davAuto);
     saveSettings();
@@ -113,14 +121,14 @@ export function renderSyncPanel(container) {
 
   const setBusy = (busy, label) => {
     container.querySelectorAll(".sync-action, #btnTest").forEach((b) => (b.disabled = busy));
-    const st = document.getElementById("syncState");
+    const st = $id("syncState");
     if (st) {
       st.textContent = label || (busy ? "连接中…" : "就绪");
       st.classList.toggle("busy", busy);
     }
   };
 
-  document.getElementById("btnTest").addEventListener("click", async () => {
+  $id("btnTest").addEventListener("click", async () => {
     persist();
     setBusy(true, "正在握手…");
     try {
@@ -130,12 +138,12 @@ export function renderSyncPanel(container) {
         pass: s.davPass,
       });
       setBusy(false, "已连接");
-      document.getElementById("syncState").classList.add("ok");
+      $id("syncState").classList.add("ok");
       addLog(msg, "ok");
       toast(msg, "ok");
     } catch (e) {
       setBusy(false, "连接失败");
-      document.getElementById("syncState").classList.add("err");
+      $id("syncState").classList.add("err");
       addLog(String(e), "err");
       toast(String(e), "err", 5000);
     }

@@ -7,6 +7,7 @@ MR.main = (function () {
 
   const TABS = [
     { k: "library", name: "书架", title: "我的书架", sub: "LIBRARY", icon: "library" },
+    { k: "recommend", name: "推荐", title: "作者推荐", sub: "AUTHOR PICKS", icon: "sparkle" },
     { k: "notes", name: "笔记", title: "笔记", sub: "BOOKMARKS & NOTES", icon: "note" },
     { k: "excerpts", name: "摘录", title: "摘录整理", sub: "EXCERPTS", icon: "quote" },
     { k: "stats", name: "统计", title: "阅读统计", sub: "READING STATS", icon: "chart" },
@@ -66,6 +67,7 @@ MR.main = (function () {
     const view = $("view");
     try {
       if (current === "library") MR.library.render(view);
+      else if (current === "recommend") MR.recommend.render(view);
       else if (current === "notes") MR.notes.render(view);
       else if (current === "excerpts") MR.excerpts.render(view);
       else if (current === "stats") MR.stats.render(view);
@@ -104,13 +106,12 @@ MR.main = (function () {
       await MR.store.load();
       MR.store.applyAppearance();
       await MR.library.ensureCoverUrls();
-      // RSS 缓存（不阻塞启动）
-      if (MR.rss) setTimeout(() => { try { MR.rss.init(); } catch (e) {} }, 600);
 
       $("app").hidden = false;
       state().ready = true;
       renderTabbarAndHeader();
       $("hdActions").addEventListener("click", onHeaderAction);
+      try { if (MR.webx) MR.webx.install(); } catch (e) {}
       switchTab("library");
 
       // 首次运行提示
@@ -139,7 +140,8 @@ MR.main = (function () {
         const sub = bootEl.querySelector(".boot-sub");
         if (sub) sub.textContent = "启动失败：" + String(err && err.message || err).slice(0, 80);
       }
-      try { $("app").hidden = false; state().ready = true; renderTabbarAndHeader(); switchTab("library"); booted = true; } catch (e) {}
+      try { $("app").hidden = false; state().ready = true; renderTabbarAndHeader(); try { if (MR.webx) MR.webx.install(); } catch (e) {}
+      switchTab("library"); booted = true; } catch (e) {}
     }
   }
 
@@ -157,11 +159,9 @@ MR.main = (function () {
       // 阅读器
       if (MR.reader && MR.reader.isOpen && MR.reader.isOpen()) { return !!MR.reader.back(); }
       // AI 页面
-      if (MR.ai && MR.ai.isOpen && MR.ai.isOpen()) { return !!MR.ai.back(); }
-      // RSS 文章 / 报纸页
-      if (MR.rss && MR.rss.isOpen && MR.rss.isOpen()) { return !!MR.rss.back(); }
       // 非书架标签：回到书架
-      if (booted && current !== "library") { switchTab("library"); return true; }
+      if (booted && current !== "library") { try { if (MR.webx) MR.webx.install(); } catch (e) {}
+      switchTab("library"); return true; }
       return false;
     } catch (e) { console.warn("back error", e); return false; }
   };

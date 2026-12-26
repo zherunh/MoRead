@@ -286,11 +286,17 @@ pub struct Settings {
     /// 全书末尾阅读卡片
     #[serde(default = "default_true")]
     pub show_end_card: bool,
+    /// 界面圆角系数（0.5–1.6，1 为默认圆角）
+    pub ui_radius: f32,
+    /// 自定义小说存放目录（留空则不启用；启用后目录内新书自动同步到书架）
+    pub novel_dir: String,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            ui_radius: 1.0,
+            novel_dir: String::new(),
             theme: "neu".into(),
             dark: false,
             font_family: "serif".into(),
@@ -513,6 +519,21 @@ pub struct SyncReport {
     pub message: String,
     pub uploaded: usize,
     pub downloaded: usize,
+    /// 本次上传消耗的字节数
+    pub uploaded_bytes: u64,
+    /// 本次下载消耗的字节数
+    pub downloaded_bytes: u64,
+}
+
+/// 自定义小说目录的同步结果
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NovelSyncReport {
+    pub added: usize,
+    pub updated: usize,
+    pub removed: usize,
+    pub dir: String,
+    pub message: String,
 }
 
 #[derive(Debug, Clone, Serialize)]

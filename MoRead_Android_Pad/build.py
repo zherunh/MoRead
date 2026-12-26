@@ -36,7 +36,7 @@ DIST = ROOT / "dist"
 
 PKG = "com.moread.pad"
 APP_NAME = "墨悦 Pad"
-VERSION_NAME = "1.17"
+VERSION_NAME = "1.17-1227"
 VERSION_CODE = 2
 APK_NAME = f"MoRead_Android_Pad_{VERSION_NAME}.apk"
 KEYSTORE = ANDROID / "moread-release.keystore"

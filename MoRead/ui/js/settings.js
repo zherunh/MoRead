@@ -25,7 +25,6 @@ import { applyReaderMode, leaveReader } from "./reader.js";
 import { renderAiSettings } from "./ai.js";
 import { openDocs } from "./docs.js";
 import { renderSyncPanel } from "./sync.js";
-import { renderRssSettings } from "./rss.js";
 
 const THEMES = [
   ["paper", "纸质", "自然有机", "暖白纸面、陶土与鼠尾草色"],
@@ -73,7 +72,6 @@ const TABS = [
   { id: "sync", label: "同步", icon: "sync", title: "同步", sub: "WebDAV 云端同步" },
   { id: "storage", label: "存储", icon: "folder", title: "存储", sub: "数据目录、缓存与备份" },
   { id: "btnd", label: "番茄书库", icon: "tomato", title: "番茄书库", sub: "BetterTND 联动" },
-  { id: "rss", label: "RSS", icon: "rss", title: "RSS 订阅", sub: "订阅地址与书架报纸" },
   { id: "ai", label: "AI", icon: "sparkle", title: "AI 设置", sub: "服务商、密钥、称呼与上下文" },
   { id: "privacy", label: "统计与隐私", icon: "lock", title: "统计与隐私", sub: "阅读统计与阅读密码" },
   { id: "reset", label: "恢复出厂设置", icon: "power", title: "恢复出厂设置", sub: "清除全部个人数据", danger: true },
@@ -150,6 +148,15 @@ function tabAppearance() {
             `<button class="size-chip bg-chip ${(neuBg || "").toLowerCase() === v.toLowerCase() ? "active" : ""}" data-uibg="${v}" style="${v ? `--sw:${v}` : ""}">${n}</button>`
         ).join("")}
         <input class="accent-custom ${customBg ? "active" : ""}" type="color" id="uiBgPick" value="${/^#[0-9a-fA-F]{6}$/.test(neuBg) ? neuBg : "#E8ECF2"}" title="自定义背景色" aria-label="自定义背景色">
+        <button class="btn sm" id="uiBgWallpaper" title="从系统壁纸自动取色作为背景色">从系统壁纸取色</button>
+      </div>
+    </div>
+    <div class="row" id="uiRadiusRow" style="align-items:center">
+      <div><div class="row-label">圆角大小</div><div class="row-sub">卡片、按钮与输入框的圆角，可拖动调节</div></div>
+      <div class="size-chips" style="align-items:center;gap:10px">
+        <input type="range" id="uiRadiusRange" min="0.5" max="1.6" step="0.05" value="${Math.min(1.6, Math.max(0.5, Number(s.uiRadius) || 1))}" style="width:150px">
+        <span id="uiRadiusVal" style="font-variant-numeric:tabular-nums;min-width:44px;text-align:center">${Math.round((Number(s.uiRadius) || 1) * 100)}%</span>
+        <button class="btn sm" id="uiRadiusReset">默认</button>
       </div>
     </div>
   </section>
@@ -216,6 +223,36 @@ function bindAppearance() {
   };
   qa("#uiBgRow [data-uibg]").forEach((btn) => btn.addEventListener("click", () => setUiBg(btn.dataset.uibg || "")));
   q("#uiBgPick")?.addEventListener("input", (e) => setUiBg(e.target.value));
+  q("#uiBgWallpaper")?.addEventListener("click", async () => {
+    try {
+      const hex = await invoke("wallpaper_color");
+      if (!/^#[0-9a-fA-F]{6}$/.test(hex || "")) throw new Error("未取到有效颜色");
+      state.settings.bgColor = hex.toUpperCase();
+      applyAppearance();
+      qa("#uiBgRow [data-uibg]").forEach((b) => b.classList.toggle("active", (b.dataset.uibg || "").toLowerCase() === hex.toLowerCase()));
+      q("#uiBgPick")?.classList.toggle("active", true);
+      const pick = q("#uiBgPick");
+      if (pick) pick.value = hex;
+      saveSettings(30);
+      toast(`已从系统壁纸取色：${hex.toUpperCase()}`, "ok", 2200);
+    } catch (e) {
+      toast(`壁纸取色失败：${e?.message || e}`, "err", 3200);
+    }
+  });
+
+  const setRadius = (k, persist = true) => {
+    const v = Math.min(1.6, Math.max(0.5, Number(k) || 1));
+    state.settings.uiRadius = Math.round(v * 100) / 100;
+    applyAppearance();
+    const range = q("#uiRadiusRange");
+    if (range) range.value = String(v);
+    const val = q("#uiRadiusVal");
+    if (val) val.textContent = `${Math.round(v * 100)}%`;
+    if (persist) saveSettings(30);
+  };
+  q("#uiRadiusRange")?.addEventListener("input", (e) => setRadius(e.target.value, false));
+  q("#uiRadiusRange")?.addEventListener("change", (e) => setRadius(e.target.value, true));
+  q("#uiRadiusReset")?.addEventListener("click", () => setRadius(1));
 
   qa("#setReadMode [data-readmode]").forEach((btn) =>
     btn.addEventListener("click", () => {
@@ -885,6 +922,13 @@ function tabStorage() {
     <div class="storage-bars" id="storageBars"></div>
     <div class="row"><div><div class="row-label">缓存</div><div class="row-sub">可随时清理，不影响书库与进度</div></div><button class="btn sm" id="clearCache">清理缓存</button></div>
     <div class="row"><div><div class="row-label">下载位置</div><div class="row-sub" id="downloadPath">${escapeHtml(state.settings.downloadDir || "跟随数据目录")}</div></div><button class="btn sm" id="chooseDownload">选择…</button></div>
+    <div class="row"><div><div class="row-label">小说存放目录</div><div class="row-sub" id="novelDirPath">${escapeHtml(state.settings.novelDir || "未启用 · 指定后目录里的新书会自动同步到书架，无需手动导入")}</div></div>
+      <div class="size-chips">
+        <button class="btn sm" id="chooseNovelDir">选择目录…</button>
+        <button class="btn sm" id="scanNovelDir">立即同步</button>
+        <button class="btn sm" id="clearNovelDir">关闭</button>
+      </div>
+    </div>
     <div class="row" style="align-items:flex-start"><div><div class="row-label">离线内容</div><div class="row-sub">可清理单本书的图片资源，正文与笔记保留</div></div>
       <div class="offline-list" id="offlineList"><span class="faint">正在读取…</span></div>
     </div>
@@ -934,6 +978,45 @@ function bindStorage() {
     }
   };
   loadStorage();
+
+  const showNovelDir = (dir) => {
+    const el = q("#novelDirPath");
+    if (el) el.textContent = dir || "未启用 · 指定后目录里的新书会自动同步到书架，无需手动导入";
+  };
+  q("#chooseNovelDir")?.addEventListener("click", async () => {
+    const folder = await invoke("choose_folder", { title: "选择小说存放目录" });
+    if (!folder) return;
+    try {
+      const r = await invoke("novel_dir_set", { dir: folder });
+      state.settings.novelDir = folder;
+      showNovelDir(folder);
+      emit("settings-changed", { from: ROLE });
+      toast(`小说目录已设置：${r.message || "已同步"}`, "ok", 3600);
+    } catch (e) {
+      toast(String(e), "err", 3600);
+    }
+  });
+  q("#scanNovelDir")?.addEventListener("click", async () => {
+    if (!state.settings.novelDir) return toast("请先选择小说存放目录", "", 2400);
+    try {
+      const r = await invoke("novel_dir_scan");
+      emit("settings-changed", { from: ROLE });
+      toast(`目录同步：${r.message || "已是最新"}`, "ok", 3000);
+    } catch (e) {
+      toast(String(e), "err", 3600);
+    }
+  });
+  q("#clearNovelDir")?.addEventListener("click", async () => {
+    try {
+      await invoke("novel_dir_set", { dir: null });
+      state.settings.novelDir = "";
+      showNovelDir("");
+      emit("settings-changed", { from: ROLE });
+      toast("已关闭小说目录监听（书架里的书保留）", "", 2600);
+    } catch (e) {
+      toast(String(e), "err", 3000);
+    }
+  });
 
   q("#clearCache")?.addEventListener("click", async () => {
     await invoke("clear_cache", { scope: "all" }).catch((e) => toast(String(e), "err"));
@@ -1373,15 +1456,13 @@ function bindReset() {
 
 /* -------------------------------- 关于 -------------------------------- */
 function tabAbout() {
-  const v = state.version || "1.17";
+  const v = state.version || "1.17-1227";
   return `<section class="panel" id="aboutPanel">
-    <div class="panel-head"><h2>关于墨悦</h2><p>本地电子书阅读器。</p></div>
-    <div class="reset-list" style="gap:8px">
-      <span>不推送、不联网、无需登录。支持 EPUB、TXT、Markdown、FB2、HTML 与漫画。</span>
-    </div>
-    <div class="about-row"><span>版本</span><span>v${escapeHtml(v)}</span></div>
-    <div class="about-row"><span>技术栈</span><span>Rust · Tauri · WebView2</span></div>
-    <div class="about-row"><span>功能</span><span>三套主题 · 系统字体 · 阅读小窗 · RSS · 番茄书库 · WebDAV 同步 · AI 问答 · 界面缩放</span></div>
+    <div class="panel-head"><h2>关于墨悦</h2><p>本地优先的电子书阅读器。</p></div>
+    <div class="about-row"><span>版本</span><span>v${escapeHtml(v)}<span style="opacity:.55;margin-left:6px">大版本 1.17 · 编号 1227</span></span></div>
+    <div class="about-row"><span>作者</span><span>Forye</span></div>
+    <div class="about-row"><span>开源协议</span><span>Apache-2.0 License</span></div>
+    <div class="about-row"><span>项目地址</span><span>github.com/zherunh/MoRead</span></div>
     <div class="about-row"><span>文档</span><button class="btn sm ghost" data-docs="1">访问文档</button></div>
   </section>`;
 }
@@ -1405,7 +1486,6 @@ function tabHtml(id) {
   if (id === "sync") return `<div class="sync-panel"></div>`;
   if (id === "storage") return tabStorage();
   if (id === "btnd") return tabBtnd();
-  if (id === "rss") return `<div id="rssSettingsPanel"></div>`;
   if (id === "ai") return `<div class="ai-settings-panel" id="aiSettingsPanel"></div>`;
   if (id === "privacy") return tabPrivacy();
   if (id === "reset") return tabReset();
@@ -1418,10 +1498,9 @@ function bindTab(id) {
   else if (id === "fonts") bindFonts();
   else if (id === "mini") bindMini();
   else if (id === "window") bindWindow();
-  else if (id === "sync") renderSyncPanel(q(".sync-panel"));
+  else if (id === "sync") renderSyncPanel(q("#settingsContent .sync-panel") || q(".sync-panel"));
   else if (id === "storage") bindStorage();
   else if (id === "btnd") bindBtnd();
-  else if (id === "rss") renderRssSettings(q("#rssSettingsPanel"));
   else if (id === "ai") renderAiSettings(q("#aiSettingsPanel"));
   else if (id === "privacy") bindPrivacy();
   else if (id === "reset") bindReset();
@@ -1459,7 +1538,7 @@ function switchTab(id) {
 
 function settingsInnerHtml() {
   return `<aside class="settings-side">
-        <div class="ss-brand"><b>设置</b><small>v${escapeHtml(state.version || "1.17")}</small></div>
+        <div class="ss-brand"><b>设置</b><small>v${escapeHtml(state.version || "1.17-1227")}</small></div>
         <nav class="settings-nav" id="settingsNav">
           ${TABS.map(
             (t) => `<button class="settings-tab ${t.danger ? "danger" : ""} ${t.id === activeTab ? "active" : ""}" data-stab="${t.id}">${icon(t.icon)}<span>${t.label}</span></button>`
@@ -1469,7 +1548,6 @@ function settingsInnerHtml() {
       <div class="settings-main">
         <header class="settings-top">
           <div><h2 id="settingsTitle"></h2><p id="settingsSub"></p></div>
-          <button class="icon-btn" id="settingsClose" aria-label="关闭">${icon("close")}</button>
         </header>
         <div class="settings-content" id="settingsContent"></div>
       </div>`;

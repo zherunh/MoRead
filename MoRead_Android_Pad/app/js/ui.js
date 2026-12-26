@@ -147,17 +147,19 @@ MR.ui = (function () {
     }).join("") + '</div>';
     let entry = null;
     let resolved = null;
+    let picked = false;
     return new Promise((resolve) => {
       resolved = resolve;
       entry = openSheet({
-        title: title || "", html, onClose: () => resolve(null),
+        title: title || "", html, onClose: () => { if (!picked) resolve(null); },
         onMount: (body) => {
           body.addEventListener("click", (e) => {
             const btn = e.target.closest("[data-ai]");
             if (!btn) return;
             const a = actions[Number(btn.dataset.ai)];
-            entry.close();
+            picked = true;
             resolve(a && a.onClick ? a.onClick() : a && a.value);
+            try { entry.close(); } catch (err) {}
           });
         },
       });

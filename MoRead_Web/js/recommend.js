@@ -174,6 +174,72 @@ MR.recommend = (function () {
     discover().then(() => paint(host)).catch(() => {});
   }
 
+  /* ---------------- 独立「作者推荐」页面（像书架一样平铺全部推荐，不再受横向溢出限制） ---------------- */
+  const pageUi = { root: null, query: "" };
+
+  function recCardHtml(it) {
+    const inLib = !!findExisting(it.file);
+    return '<button class="rec-card" data-rec="' + esc(it.file) + '" aria-label="阅读《' + esc(it.title) + '》">' +
+      '<div class="rec-cover">' + coverHtml(it) + '<span class="cv-badge">EPUB</span>' + (inLib ? '<span class="rec-inlib">已在书架</span>' : '') + '</div>' +
+      '<div class="rec-title">' + esc(it.title) + '</div>' +
+      '<div class="rec-meta">' + esc(it.author || "点击直接阅读") + '</div>' +
+    '</button>';
+  }
+
+  function paintList() {
+    const root = pageUi.root;
+    if (!root || !root.isConnected) return;
+    const host = root.querySelector("#recListArea");
+    if (!host) return;
+    const q = pageUi.query.trim().toLowerCase();
+    const list = (entries || []).filter((it) => {
+      if (!q) return true;
+      return String(it.title || "").toLowerCase().includes(q) || String(it.author || "").toLowerCase().includes(q) || String(it.file || "").toLowerCase().includes(q);
+    });
+    let html = '<div class="lib-section-head rec-section-head"><h3>' + MR.icon("sparkle") + '作者推荐</h3>' +
+      '<span class="lib-count">' + (entries || []).length + ' 本 · 点击直接阅读</span></div>';
+    if (!(entries || []).length) {
+      html += '<div class="empty"><div class="empty-ico">' + MR.icon("bookSmall") + '</div><h3>暂时没有作者推荐</h3><p>把 EPUB 放进站点 books/ 目录，刷新后即可在这里看到。</p></div>';
+    } else if (!list.length) {
+      html += '<div class="empty"><div class="empty-ico">' + MR.icon("search") + '</div><h3>没有找到匹配的推荐</h3><p>换一个书名或作者试试。</p></div>';
+    } else {
+      html += '<div class="books grid rec-books" id="recBooks">' + list.map(recCardHtml).join("") + '</div>';
+    }
+    host.innerHTML = html;
+    host.querySelectorAll("[data-rec]").forEach((el) => {
+      el.addEventListener("click", () => {
+        if (MR.bridge && MR.bridge.haptic) MR.bridge.haptic();
+        openItem(el.dataset.rec);
+      });
+    });
+  }
+
+  function paintPage() {
+    const root = pageUi.root;
+    if (!root || !root.isConnected) return;
+    root.innerHTML = '<div class="rec-page">' +
+      '<div class="lib-search-row"><div class="search-box">' + MR.icon("search") +
+        '<input id="recSearch" type="search" placeholder="搜索推荐书名或作者" value="' + esc(pageUi.query) + '" autocomplete="off">' +
+      '</div></div>' +
+      '<div id="recListArea"></div>' +
+    '</div>';
+    const input = root.querySelector("#recSearch");
+    if (input) {
+      input.addEventListener("input", () => {
+        pageUi.query = input.value || "";
+        paintList();
+      });
+    }
+    paintList();
+  }
+
+  function render(root) {
+    if (!root) return;
+    pageUi.root = root;
+    if (entries !== null) { paintPage(); return; }
+    root.innerHTML = '<div class="rec-page"><div class="rec-loading">正在读取作者推荐…</div></div>';
+    discover().then(() => paintPage()).catch(() => { entries = entries || []; paintPage(); });
+  }
   function findExisting(file) {
     const low = String(file || "").toLowerCase();
     return state().library.find((b) => b && (String(b.originFile || "").toLowerCase() === low || (b.format === "EPUB" && String(b.sourceName || "").toLowerCase() === low)));
@@ -229,6 +295,6 @@ MR.recommend = (function () {
     }
   }
 
-  MR.recommend = { load: discover, mount, openItem, get entries() { return entries; } };
+  MR.recommend = { load: discover, mount, render, openItem, get entries() { return entries; } };
   return MR.recommend;
 })();

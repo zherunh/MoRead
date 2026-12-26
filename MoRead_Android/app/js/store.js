@@ -29,6 +29,9 @@ MR.store = (function () {
     theme: "neu",
     accent: "",
     bgColor: "",
+    tapZone: "lr",
+   uiAnim: true,
+    novelDir: "",
     mode: "day",
     brightness: 1,
     blueLight: 0,
@@ -142,6 +145,38 @@ MR.store = (function () {
     }
   }
 
+  /* ---------------- 颜色工具（v1.17-1227 重写背景色 / 壁纸取色） ---------------- */
+  function normalizeHex(v) {
+    let s = String(v || "").trim().replace(/^0x/i, "").replace(/^#/, "");
+    if (/^[0-9a-f]{3}$/i.test(s)) s = s.split("").map((c) => c + c).join("");
+    if (!/^[0-9a-f]{6}$/i.test(s)) return "";
+    return "#" + s.toUpperCase();
+  }
+  /* 由单一底色推导整套表面色与文字色，保证页面、卡片、输入框层级分明，而不是罩一层蒙版 */
+  function paletteFromBg(bg) {
+    const hex = normalizeHex(bg);
+    if (!hex) return null;
+    const dark = U.isDarkColor(hex);
+    return {
+      dark: dark,
+      bg: hex,
+      bgDeep: U.mixHex(hex, dark ? "#000000" : "#334155", dark ? 0.24 : 0.10),
+      surface: U.mixHex(hex, "#ffffff", dark ? 0.07 : 0.62),
+      surface2: U.mixHex(hex, "#ffffff", dark ? 0.13 : 0.86),
+      sunken: U.mixHex(hex, dark ? "#000000" : "#64748b", dark ? 0.24 : 0.075),
+      ink: dark ? "#E9EEF6" : U.mixHex(hex, "#141b26", 0.88),
+      ink2: dark ? "#AFB9C9" : U.mixHex(hex, "#141b26", 0.66),
+    };
+  }
+  /* 从壁纸主色生成一套主题：强调色取主色本身，背景取同色系柔和浅底（暗色壁纸则取深底） */
+  function themeFromSeed(seed) {
+    const hex = normalizeHex(seed) || "#6C79F0";
+    const dark = U.isDarkColor(hex);
+    const accent = dark ? U.mixHex(hex, "#ffffff", 0.28) : U.mixHex(hex, "#000000", 0.06);
+    const bgColor = dark ? U.mixHex(hex, "#0f1217", 0.58) : U.mixHex(hex, "#f8f9fc", 0.86);
+    return { accent: accent, bgColor: bgColor, seed: hex };
+  }
+
   /* ---------------- 外观 ---------------- */
   const ACCENTS = [
     { name: "星蓝", color: "#6C79F0" },
@@ -167,30 +202,32 @@ MR.store = (function () {
     root.dataset.theme = s.theme || "neu";
     const mode = effectiveMode();
     root.dataset.mode = mode;
+    // 界面动画开关（设置 → 外观主题）：关闭后所有过渡/动画立刻停用，最省电也最跟手
+    root.classList.toggle("no-anim", s.uiAnim === false);
 
     // 清除上一次的内联覆盖
     ["--accent", "--accent-ink", "--accent-soft", "--accent-glow", "--bg", "--bg-deep", "--surface", "--surface-2", "--sunken", "--ink", "--ink-2"].forEach((p) => root.style.removeProperty(p));
 
     // 主题色：新拟态默认取主题自带强调色；用户自定义时覆盖
     const themeAccent = s.theme === "paper" ? "#5C4033" : s.theme === "minimal" ? "#1F6F5C" : "#6C79F0";
-    const accent = s.accent || ((s.theme === "neu") ? ACCENTS[0].color : themeAccent);
-    if (s.theme === "neu" || s.accent) {
+    const accent = normalizeHex(s.accent) || ((s.theme === "neu") ? ACCENTS[0].color : themeAccent);
+    if (s.theme === "neu" || normalizeHex(s.accent)) {
       root.style.setProperty("--accent", accent);
-      root.style.setProperty("--accent-ink", "#FFFFFF");
-      root.style.setProperty("--accent-soft", U.rgba(accent, mode === "dark" ? 0.2 : 0.13));
+      root.style.setProperty("--accent-ink", U.isDarkColor(accent) ? "#FFFFFF" : "#FFFFFF");
+      root.style.setProperty("--accent-soft", U.rgba(accent, mode === "dark" ? 0.22 : 0.14));
       root.style.setProperty("--accent-glow", U.rgba(accent, 0.36));
     }
 
-    // 自定义背景色（浅色模式下作用于新拟态/纸质主题）
-    if (s.bgColor && mode !== "dark" && mode !== "eye") {
-      const bg = s.bgColor;
-      const dark = U.isDarkColor(bg);
-      const surf2 = U.mixHex(bg, dark ? "#ffffff" : "#ffffff", dark ? 0.045 : 0.5);
-      root.style.setProperty("--bg", bg);
-      root.style.setProperty("--surface", bg);
-      root.style.setProperty("--surface-2", surf2);
-      root.style.setProperty("--sunken", U.mixHex(bg, dark ? "#000000" : "#5c6a80", dark ? 0.12 : 0.05));
-      root.style.setProperty("--bg-deep", U.mixHex(bg, "#000000", 0.06));
+    // 自定义背景色：推导整套表面色与文字色，真实替换页面底色（而不是叠加蒙版）
+    const palette = s.bgColor ? paletteFromBg(s.bgColor) : null;
+    if (palette) {
+      root.style.setProperty("--bg", palette.bg);
+      root.style.setProperty("--bg-deep", palette.bgDeep);
+      root.style.setProperty("--surface", palette.surface);
+      root.style.setProperty("--surface-2", palette.surface2);
+      root.style.setProperty("--sunken", palette.sunken);
+      root.style.setProperty("--ink", palette.ink);
+      root.style.setProperty("--ink-2", palette.ink2);
     }
 
     const cs = getComputedStyle(root);
@@ -212,14 +249,15 @@ MR.store = (function () {
       ink = "#8A93A4";
       fs = 22;
       margin = 22;
+    } else if (s.bgColor && paletteFromBg(s.bgColor)) {
+      const p = paletteFromBg(s.bgColor);
+      bg = p.bg; ink = p.ink;
     } else if (s.mode === "night") {
-      bg = s.bgColor && U.isDarkColor(s.bgColor) ? s.bgColor : "#15181E";
+      bg = "#15181E";
       ink = "#C8CFDB";
     } else if (s.mode === "eye") {
-      if (s.bgColor) bg = s.bgColor; else bg = "#E4EAE0";
+      bg = "#E4EAE0";
       ink = "#2B3328";
-    } else if (s.bgColor) {
-      bg = s.bgColor;
     }
     if (s.mode !== "nighteye" && s.readBg) bg = s.readBg;
     return { bg, ink, fontSize: fs, margin };
@@ -235,6 +273,7 @@ MR.store = (function () {
       pageMode: normPageMode(s.pageMode), convert: normConvert(s.convert), autoTurnSec: Number(s.autoTurnSec) || 0,
     };
     const cfg = book && book.reading ? Object.assign({}, base, book.reading) : base;
+    delete cfg.columns;
     cfg.fontSize = Number(cfg.fontSize) || 19;
     cfg.lineHeight = Number(cfg.lineHeight) || 1.85;
     cfg.letterSpacing = Number(cfg.letterSpacing) || 0;
@@ -252,7 +291,7 @@ MR.store = (function () {
       const name = family.slice(7);
       return '"' + name.replace(/["\\]/g, "") + '", var(--font-serif)';
     }
-    if (family === "sans") return '"MiSans","PingFang SC","HarmonyOS Sans SC","Noto Sans SC",system-ui,sans-serif';
+    if (family === "sans") return 'system-ui,-apple-system,"PingFang SC","HarmonyOS Sans SC","Noto Sans SC",sans-serif';
     if (family === "canger" || family === "kai") return '"CangerJinkai",var(--font-serif)';
     if (family === "fzxbs") return '"FZXBS",var(--font-serif)';
     return 'var(--font-serif)';
@@ -299,7 +338,7 @@ MR.store = (function () {
   }
 
   MR.store = {
-    DEFAULT_READING, DEFAULTS, AI_DEFAULTS, ACCENTS, normPageMode, normConvert,
+    DEFAULT_READING, DEFAULTS, AI_DEFAULTS, ACCENTS, normPageMode, normConvert, normalizeHex, paletteFromBg, themeFromSeed,
     state,
     normalizeStats, normBook,
     load: async function () {
@@ -317,8 +356,14 @@ MR.store = (function () {
       let aiObj = aiSaved;
       if (!aiObj) { try { aiObj = JSON.parse(localStorage.getItem("moread.ai") || "null"); } catch (e) {} }
       state.ai = Object.assign({}, AI_DEFAULTS, aiObj || {});
-      state.library = (books || []).map(normBook).sort((a, b) => (b.lastReadAt || b.addedAt || 0) - (a.lastReadAt || a.addedAt || 0));
-      state.fonts = fonts || [];
+      // 防御：存储瞬时不可用时不要把内存里已有的书架清空
+      if (!books.length && state.library.length) {
+        console.warn("store.load: 数据库返回空书架，保留内存中的书架");
+      } else {
+        state.library = (books || []).map(normBook).sort((a, b) => (b.lastReadAt || b.addedAt || 0) - (a.lastReadAt || a.addedAt || 0));
+      }
+      if ((!fonts || !fonts.length) && state.fonts && state.fonts.length) { /* 保留内存字体列表 */ }
+      else state.fonts = fonts || [];
     },
     applyAppearance, readPalette, readingCfgFor, fontStack,
     effectiveMode, saveSettings, persistSettingsNow,

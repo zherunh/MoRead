@@ -794,13 +794,15 @@ fn chapter_re() -> Regex {
     Regex::new(
         r"(?ix)^
         (?:
-            第\s*[0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,12}\s*[章节回卷集部篇话幕](?:[^\n]{0,40})?
+            第\s*[0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,12}\s*(?:部分|[章节回卷集部篇话幕])(?:[^\n]{0,40})?
           | 卷\s*(?:之\s*)?[0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,10}(?:[^\n]{0,30})?
           | (?:上|中|下)(?:卷|部|篇)(?:[^\n]{0,30})?
           | volume\s+[0-9ivxlc]+(?:[^\n]{0,40})?
           | book\s+[0-9ivxlc]+(?:[^\n]{0,40})?
+          | part\s+[0-9ivxlc]+(?:[^\n]{0,40})?
           | chapter\s+[0-9ivxlc]+(?:[^\n]{0,40})?
           | 序章|楔子|引子|前言|序言|后记|尾声|终章|番外|外传|感言|作者的话|写在|完本感言|附录|后跋|跋
+          | 内容简介|作品简介|作者简介|内容提要|简介|出版说明|版权信息
           | 目录|目\s*录|contents
           | 序
         )",
@@ -859,6 +861,14 @@ fn heading_kind(line: &str) -> Option<&'static str> {
         || lower.starts_with("book ");
     if is_volume {
         return Some("volume");
+    }
+    if bare.contains("简介")
+        || bare.contains("内容提要")
+        || bare.contains("出版说明")
+        || bare.contains("版权信息")
+        || bare.contains("作者的话")
+    {
+        return Some("notice");
     }
     if bare.starts_with("目录") || bare.starts_with("目 录") || bare.eq_ignore_ascii_case("contents") {
         return Some("toc");
@@ -933,7 +943,7 @@ pub fn label_of(title: &str, ordinal: usize, kind: &str) -> String {
         .trim()
         .trim_end_matches(['】', '〕', '］', ']', '）', ')']);
     if let Some(cap) = Regex::new(
-        r"第\s*([0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,12})\s*([章节回卷集部篇话幕])",
+        r"第\s*([0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,12})\s*(部分|[章节回卷集部篇话幕])",
     )
     .unwrap()
     .captures(t)
@@ -967,6 +977,14 @@ pub fn label_of(title: &str, ordinal: usize, kind: &str) -> String {
     }
     for (kw, label) in [
         ("完本感言", "完本感言"),
+        ("内容简介", "内容简介"),
+        ("作品简介", "作品简介"),
+        ("作者简介", "作者简介"),
+        ("内容提要", "内容提要"),
+        ("简介", "简介"),
+        ("出版说明", "出版说明"),
+        ("版权信息", "版权信息"),
+        ("作者的话", "作者的话"),
         ("感言", "感言"),
         ("后记", "后记"),
         ("后跋", "后跋"),
@@ -992,6 +1010,7 @@ pub fn label_of(title: &str, ordinal: usize, kind: &str) -> String {
         "volume" => format!("卷 {}", short_num(ordinal)),
         "front" => "序".into(),
         "back" => "后记".into(),
+        "notice" => "简介".into(),
         "toc" => "目录".into(),
         _ => format!("第 {} 章", short_num(ordinal)),
     }
@@ -1040,7 +1059,7 @@ pub fn label_chapters(chapters: &mut [Chapter]) {
 fn heading_key(line: &str) -> Option<String> {
     let t = line.trim();
     if let Some(cap) = Regex::new(
-        r"第\s*([0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,12})\s*([章节回卷集部篇话幕])",
+        r"第\s*([0-9零〇一二三四五六七八九十百千万两廿卅壹贰叁肆伍陆柒捌玖拾佰仟]{1,12})\s*(部分|[章节回卷集部篇话幕])",
     )
     .unwrap()
     .captures(t)
